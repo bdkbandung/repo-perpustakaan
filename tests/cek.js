@@ -34,6 +34,12 @@ assert.equal(
 assert.deepEqual(app.bacaRute('#/koleksi/REP-2026-0001'), { halaman: 'koleksi', id: 'REP-2026-0001', p: {} });
 assert.deepEqual(app.bacaRute('#/jelajah?q=arsip&tahun=2026'), { halaman: 'jelajah', id: '', p: { q: 'arsip', tahun: '2026' } });
 assert.deepEqual(app.bacaRute(''), { halaman: 'beranda', id: '', p: {} });
+assert.deepEqual(app.bacaRute('#konten'), { halaman: 'beranda', id: '', p: {} });
+assert.deepEqual(app.bacaRute('#/koleksi/100%'), { halaman: 'koleksi', id: '100%', p: {} });
+assert.equal(app.amanUrl('https://drive.google.com/file/d/abc/view'), 'https://drive.google.com/file/d/abc/view');
+assert.equal(app.amanUrl('javascript:alert(1)'), '');
+assert.equal(app.amanUrl('sampul/REP-2025-0001.png', true), 'sampul/REP-2025-0001.png');
+assert.equal(app.amanUrl('data:text/html,x', true), '');
 
 // 2. Uji fungsi murni & keamanan Apps Script (Code.gs)
 const crypto = require('node:crypto');
@@ -56,15 +62,29 @@ assert.equal(gas.ambilFileId_('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOp
 assert.equal(gas.ambilFileId_('https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWxYz'), '1AbCdEfGhIjKlMnOpQrStUvWxYz');
 assert.equal(gas.ambilFileId_('1AbCdEfGhIjKlMnOpQrStUvWxYz'), '1AbCdEfGhIjKlMnOpQrStUvWxYz');
 assert.equal(gas.ambilFileId_('bukan-link'), '');
-assert.equal(gas.idBaru_(['REP-2026-0001', 'REP-2026-0009'], 2026), 'REP-2026-0010');
+assert.equal(gas.idUrutBaru_('REP', ['REP-2026-0001', 'REP-2026-0009'], 2026), 'REP-2026-0010');
+assert.equal(gas.idUrutBaru_('REP', ['REP-2026-9999'], 2026), 'REP-2026-10000');
 assert.deepEqual([...gas.pisah_('A; B\nC ; ')], ['A', 'B', 'C']);
 
-// Uji hash sandi & token sesi HMAC
+// Uji pencegahan formula injection (C-1)
+assert.equal(gas.amanSel_('=HYPERLINK("https://x")'), '\'=HYPERLINK("https://x")');
+assert.equal(gas.amanSel_('+1+1'), "'+1+1");
+assert.equal(gas.amanSel_('  -cmd'), "'  -cmd");
+assert.equal(gas.amanSel_('@SUM(A1)'), "'@SUM(A1)");
+assert.equal(gas.amanSel_('Judul Normal'), 'Judul Normal');
+
+// Uji hash sandi v2 (iterasi HMAC) & kompatibilitas hash v1 (H-2)
 const h1 = gas.buatHashSandi_('garam-1', 'SandiKuat123');
 const h2 = gas.buatHashSandi_('garam-1', 'SandiKuat123');
 const h3 = gas.buatHashSandi_('garam-1', 'SandiSalah');
+assert.ok(h1.startsWith('v2:'), 'Hash baru harus memakai format v2');
 assert.equal(h1, h2);
 assert.notEqual(h1, h3);
+assert.equal(gas.verifikasiSandi_('garam-1', 'SandiKuat123', h1), true);
+assert.equal(gas.verifikasiSandi_('garam-1', 'SandiSalah', h1), false);
+const hashV1 = gas.Utilities.base64EncodeWebSafe(gas.Utilities.computeDigest('sha256', 'garam-1:SandiLama'));
+assert.equal(gas.verifikasiSandi_('garam-1', 'SandiLama', hashV1), true);
+assert.equal(gas.verifikasiSandi_('garam-1', 'Salah', hashV1), false);
 assert.equal(gas.samaTetap_(h1, h2), true);
 assert.equal(gas.samaTetap_(h1, h3), false);
 
@@ -80,16 +100,21 @@ assert.equal(gas.verifikasiTokenSesi_(tokHabis, 'rahasia-uji'), null);
 assert.throws(() => gas.validasiKoleksiInput_({ status: 'Terbit', judul: 'Ada Judul', link_file: 'bukan-id' }));
 assert.throws(() => gas.validasiKoleksiInput_({ status: 'Draft', judul: '' }));
 assert.throws(() => gas.validasiKoleksiInput_({ status: 'Draft', judul: 'Valid', tahun: 1800 }));
+assert.throws(() => gas.validasiKoleksiInput_({ status: 'Draft', judul: 'Valid', tahun: 'bukan-angka' }));
+assert.throws(() => gas.validasiKoleksiInput_({ status: 'Draft', judul: 'Valid', tahun: 2025.5 }));
 assert.equal(gas.validasiKoleksiInput_({ status: 'Draft', judul: 'Draft Boleh Tanpa File', link_file: '' }).status, 'Draft');
 
 const pdfAsli = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n').toString('base64');
 const bukanPdf = Buffer.from('<html>bukan pdf</html>').toString('base64');
-assert.throws(() => gas.validasiSetoranInput_({ judul: 'Uji', jenis: 'Laporan Aktualisasi', pdf_base64: bukanPdf }));
-assert.throws(() => gas.validasiSetoranInput_({ judul: '', jenis: 'Laporan Aktualisasi', pdf_base64: pdfAsli }));
-assert.throws(() => gas.validasiSetoranInput_({ judul: 'Uji', jenis: '', pdf_base64: pdfAsli }));
-const strOk = gas.validasiSetoranInput_({ judul: 'Laporan Uji', jenis: 'Laporan Aktualisasi', nama_file: 'laporan<jahat>', pdf_base64: pdfAsli });
+const opsiResmi = { jenis: ['Laporan Aktualisasi', 'Aksi Perubahan'], kategori: ['Ekoteologi', 'Tata Kelola dan Layanan'] };
+assert.throws(() => gas.validasiSetoranInput_({ judul: 'Uji', jenis: 'Laporan Aktualisasi', pdf_base64: bukanPdf }, opsiResmi));
+assert.throws(() => gas.validasiSetoranInput_({ judul: '', jenis: 'Laporan Aktualisasi', pdf_base64: pdfAsli }, opsiResmi));
+assert.throws(() => gas.validasiSetoranInput_({ judul: 'Uji', jenis: '', pdf_base64: pdfAsli }, opsiResmi));
+assert.throws(() => gas.validasiSetoranInput_({ judul: 'Uji', jenis: '=FORMULA()', pdf_base64: pdfAsli }, opsiResmi));
+assert.throws(() => gas.validasiSetoranInput_({ judul: 'Uji', jenis: 'Laporan Aktualisasi', kategori: 'Kategori Liar', pdf_base64: pdfAsli }, opsiResmi));
+const strOk = gas.validasiSetoranInput_({ judul: 'Laporan Uji', jenis: 'Laporan Aktualisasi', kategori: 'Ekoteologi', nama_file: 'laporan<jahat>', pdf_base64: pdfAsli }, opsiResmi);
 assert.equal(strOk.nama_file, 'laporanjahat.pdf');
-assert.equal(gas.idSetoranBaru_(['STR-2026-0001', 'STR-2026-0004'], 2026), 'STR-2026-0005');
+assert.equal(gas.idUrutBaru_('STR', ['STR-2026-0001', 'STR-2026-0004'], 2026), 'STR-2026-0005');
 assert.equal(gas.ubahUkuranThumb_('https://lh3.googleusercontent.com/abc=s220', 480), 'https://lh3.googleusercontent.com/abc=s480');
 assert.deepEqual([...gas.bersihkanDaftarTeks_([' Ekoteologi ', 'ekoteologi', '', 'Layanan'])], ['Ekoteologi', 'Layanan']);
 
@@ -124,14 +149,25 @@ assert.equal(lapGabung.ringkasan.pembukaan, 2);
 assert.equal(lapGabung.top_karya[0].pembukaan, 3);
 
 const idx = gas.indeksKolom_(gas.KOLOM_KOLEKSI, gas.KOLOM_KOLEKSI);
+const statRingkas = gas.ringkasStatistikSemua_([rowStat]);
 const hasil = gas.susunKatalog_([
   ['REP-2026-0001', 'Terbit', 'Judul Sah', 'A; B', 2026, 'Laporan Aktualisasi', 'Ekoteologi', 'k1; k2', 'Abstrak', 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view', true, '2026-12-01'],
   ['REP-2026-0002', 'Draft', 'Masih Draft', 'C', 2026, 'Aksi Perubahan', 'Ekoteologi', '', '', '1AbCdEfGhIjKlMnOpQrStUvWxYz', false, '2026-12-02'],
   ['REP-2026-0003', 'Terbit', 'Tanpa File', 'D', 2026, 'Aksi Perubahan', 'Ekoteologi', '', '', 'kosong', false, '2026-12-03'],
-], idx, { nama_repo: 'Repo Uji', nama_instansi: 'Balai Diklat Keagamaan Bandung', alamat: 'Jl. Soekarno Hatta No. 716 Kota Bandung' });
+], idx, { nama_repo: 'Repo Uji', nama_instansi: 'Balai Diklat Keagamaan Bandung', alamat: 'Jl. Soekarno Hatta No. 716 Kota Bandung' }, statRingkas);
 assert.equal(hasil.katalog.koleksi.length, 1);
 assert.equal(hasil.katalog.situs.alamat, 'Jl. Soekarno Hatta No. 716 Kota Bandung');
+assert.equal(hasil.katalog.statistik.sesi, 3);
+assert.equal(hasil.katalog.statistik.pembukaan, 1);
+assert.equal(hasil.katalog.statistik.unduhan, 1);
 assert.equal(hasil.dilewati.length, 1);
+
+// Uji batas ukuran sel karya_json <= 45.000 karakter (H-4)
+const besar = JSON.stringify({ ['X'.repeat(44990)]: 1 });
+assert.ok(besar.length <= 45000);
+const rowBesar = gas.perbaruiBarisStatistik_(['2026-12-12', 0, 0, 0, 0, '', besar], 'buka', 'v1', 'REP-2026-9999');
+assert.ok(rowBesar[6].length <= 45000, 'karya_json tidak boleh melebihi 45.000 karakter');
+assert.ok(!rowBesar[6].includes('REP-2026-9999'), 'docId baru tidak boleh ditambahkan jika melewati batas 45.000 karakter');
 
 // 3. Uji kontras WCAG 2.x (R-25) untuk tema Kabut Priangan (terang) & Basal Gelap (gelap)
 function lum(hex) {

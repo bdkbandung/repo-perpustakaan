@@ -2,21 +2,12 @@
 
 /**
  * Buku Panduan Interaktif (#/panduan) untuk Anggota/Peserta & Pengelola/Pustakawan.
- * Gaya playbook modern, ringkas, interaktif (progres checklist + skenario nyata + cetak PDF),
- * selaras sistem desain Kabut Priangan & Basal Gelap.
+ * Menggunakan RepoUtil bersama dari app.js.
  */
 (function (global) {
   const KUNCI_PROGRES = 'repo_panduan_progres_v1';
-  const e = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-
+  const U = () => global.RepoUtil;
   let peran = 'anggota';
-
-  function bacaProgres() {
-    try { return JSON.parse(localStorage.getItem(KUNCI_PROGRES)) || {}; } catch { return {}; }
-  }
-  function simpanProgres(obj) {
-    localStorage.setItem(KUNCI_PROGRES, JSON.stringify(obj));
-  }
 
   const DATA = {
     anggota: {
@@ -25,7 +16,7 @@
       tldr: [
         'Cari judul & baca abstrak langsung jalan tanpa login.',
         'Mau baca PDF penuh atau upload karya? Login Google dulu di menu Anggota, lalu tunggu pustakawan klik Aktifkan.',
-        'Upload karya PDF (maks 12 MB) langsung dari halaman Anggota, status persetujuannya bisa dipantau real-time.'
+        'Upload karya PDF (maks 12 MB) langsung dari halaman Anggota, status persetujuannya bisa dipantau langsung.'
       ],
       langkah: [
         {
@@ -39,7 +30,7 @@
           id: 'a2', no: '02', waktu: '30 detik',
           judul: 'Daftar anggota pakai akun Google',
           isi: 'Buka menu Anggota lalu klik Login dengan Google. Isi nama lengkap dan unit kerja atau satker kamu, lalu kirim. Setelah itu statusmu menjadi Menunggu sampai pustakawan mengaktifkan akun.',
-          tips: 'Gunakan akun Google yang memang aktif dipakai di browser HP atau laptopmu supaya akses baca Google Drive langsung terbuka.',
+          tips: 'Gunakan akun Google yang aktif dipakai di browser HP atau laptopmu supaya akses baca Google Drive langsung terbuka.',
           aksi: { teks: 'Buka halaman Anggota', href: '#/anggota' }
         },
         {
@@ -47,7 +38,7 @@
           judul: 'Baca PDF lengkap & simpan daftar baca',
           isi: 'Begitu statusmu Aktif, buka detail dokumen mana saja lalu tekan Baca dokumen. Pratinjau PDF tampil langsung di dalam halaman. Klik Simpan ke daftar baca kalau ingin menandai rujukan untuk dibuka lagi nanti.',
           tips: 'Kalau pratinjau di dalam kotak terlihat kosong karena setelan cookie browser, klik tautan Buka di Google Drive tepat di bawahnya.',
-          aksi: { teks: 'Lihat contoh koleksi', href: '#/jelajah' }
+          aksi: { teks: 'Lihat koleksi', href: '#/jelajah' }
         },
         {
           id: 'a4', no: '04', waktu: '2 menit',
@@ -63,8 +54,8 @@
           jawab: 'Biasanya browser sedang login lebih dari satu akun Google, dan Google Drive membuka memakai akun bawaan yang berbeda. Klik Buka di Google Drive, lalu ganti akun lewat foto profil di pojok kanan atas Drive ke email yang kamu daftarkan.'
         },
         {
-          tanya: 'File PDF laporanku 18 MB, ditolak karena batas 12 MB. Solusinya?',
-          jawab: 'Kompres PDF terlebih dahulu (misalnya lewat fitur Save As Reduced Size PDF atau kompresor PDF daring) agar turun di bawah 12 MB. Pastikan format akhirnya tetap PDF asli, bukan hasil ganti ekstensi file.'
+          tanya: 'File PDF laporanku di atas 12 MB, ditolak saat unggah. Solusinya?',
+          jawab: 'Kompres PDF terlebih dahulu agar turun di bawah 12 MB. Pastikan format akhirnya tetap PDF asli, bukan hasil ganti ekstensi file.'
         },
         {
           tanya: 'Setoran karyaku ditolak pustakawan, apakah harus bikin akun ulang?',
@@ -78,11 +69,11 @@
     },
     pengelola: {
       judul: 'Panduan Pengelola & Pustakawan',
-      sub: 'Kelola anggota, approve setoran peserta, tambah koleksi tanpa pindah tab Drive, atur kategori, sampai cetak laporan statistik resmi.',
+      sub: 'Kelola anggota, approve setoran peserta, tambah koleksi & sorotan tanpa pindah tab Drive, atur kategori, sampai cetak laporan statistik resmi.',
       tldr: [
-        'Hampir semua kerja harian (approve anggota, approve setoran, tambah koleksi, atur kategori, cetak laporan) selesai di Panel Pengelola.',
+        'Hampir semua kerja harian (approve anggota, approve setoran, tambah koleksi, pilih sorotan, atur kategori, cetak laporan) selesai di Panel Pengelola.',
         'Tidak perlu copy-paste link Drive manual: pakai tombol Pilih dari folder Koleksi PDF atau Upload PDF langsung di formulir.',
-        'Setiap selesai menambah/mengubah koleksi atau menyetujui setoran, tekan tombol Terbitkan katalog ke website (sampul halaman 1 PDF otomatis terbuat).'
+        'Setiap selesai menambah/mengubah koleksi, memilih Sorotan, atau menyetujui setoran, tekan tombol Terbitkan katalog ke website (sampul halaman 1 & statistik beranda ikut terbarui).'
       ],
       langkah: [
         {
@@ -103,39 +94,39 @@
           id: 'p3', no: '03', waktu: '30 detik',
           judul: 'Moderasi setoran peserta (cek PDF lalu Setujui / Tolak)',
           isi: 'Di tab Setoran, klik Periksa PDF di Google Drive untuk mengecek kelengkapan naskah di folder karantina. Jika layak, klik Setujui ke Koleksi: file otomatis pindah ke folder Koleksi PDF, berganti nama sesuai kode dokumen, dan masuk tab Koleksi berstatus Terbit. Jika belum layak, tulis catatan revisi lalu klik Tolak (file sementara otomatis dibuang ke Trash agar hemat kuota Drive).',
-          tips: 'Centang Tampilkan di Sorotan pilihan jika karya tersebut layak tampil sebagai unggulan di Beranda.',
+          tips: 'Centang Tampilkan di Sorotan pilihan jika karya tersebut layak tampil di carousel Sorotan Beranda.',
           aksi: { teks: 'Cek tab Setoran', href: '#/pengelola' }
         },
         {
           id: 'p4', no: '04', waktu: '1 menit',
-          judul: 'Tambah koleksi tanpa pindah tab & atur Kategori',
-          isi: 'Di tab Koleksi -> Tambah dokumen, kamu tidak perlu bolak-balik tab Google Drive. Klik Pilih dari folder Koleksi PDF untuk memilih file yang sudah ada di Drive (file yang belum masuk katalog ditandai jelas), atau pakai Upload PDF langsung dari komputer (maks 12 MB). Jika butuh jenis atau kategori baru, tambahkan langsung di tab Kategori.',
-          tips: 'Setiap selesai mengedit koleksi atau menyetujui setoran, tekan tombol hijau Terbitkan katalog ke website di bagian atas. Sampul halaman 1 PDF otomatis diambil dan tayang dalam 1 sampai 2 menit.',
+          judul: 'Tambah koleksi, atur Sorotan 1-klik, & kelola Kategori',
+          isi: 'Di tab Koleksi -> Tambah dokumen, klik Pilih dari folder Koleksi PDF untuk memilih file yang sudah ada di Drive, atau pakai Upload PDF langsung dari komputer (maks 12 MB). Untuk memasukkan atau melepas karya di carousel Sorotan Beranda, cukup klik tombol Sorotan di baris tabel Koleksi. Jika butuh jenis atau kategori baru, atur langsung di tab Kategori.',
+          tips: 'Setiap selesai mengedit koleksi atau sorotan, tekan tombol hijau Terbitkan katalog ke website di bagian atas agar perubahan dan sampul halaman 1 PDF tayang dalam 1 sampai 2 menit.',
           aksi: { teks: 'Kelola Koleksi & Kategori', href: '#/pengelola' }
         },
         {
           id: 'p5', no: '05', waktu: '15 detik',
           judul: 'Cetak laporan statistik resmi (PDF / CSV)',
           isi: 'Buka tab Laporan di Panel Pengelola. Pilih periode (Tahun ini, Bulan ini, 30 Hari Terakhir, atau rentang tanggal khusus) untuk melihat Total Sesi Kunjungan, Pengunjung Unik, Pembukaan Karya, Unduhan Dokumen, rekap harian, dan daftar karya terpopuler. Klik Cetak / Simpan PDF untuk dokumen laporan resmi siap lampir SKP, atau Unduh CSV untuk diolah di Excel.',
-          tips: 'Di tab Pengaturan & Izin, jalankan Periksa izin file Drive secara berkala untuk memastikan tidak ada PDF yang tanpa sengaja disetel publik.',
+          tips: 'Di tab Pengaturan, jalankan Periksa izin file Drive secara berkala untuk memastikan tidak ada PDF yang tanpa sengaja disetel publik.',
           aksi: { teks: 'Buka tab Laporan', href: '#/pengelola' }
         }
       ],
       skenario: [
         {
-          tanya: 'Sudah klik Setujui atau Simpan ke Sheets, kok di halaman Beranda belum berubah?',
-          jawab: 'Data baru masuk ke Google Sheets terlebih dahulu agar halaman publik tetap cepat. Klik tombol Terbitkan katalog ke website di pojok kanan atas Panel Pengelola, lalu tunggu 1 sampai 2 menit hingga GitHub Pages selesai memperbarui.'
+          tanya: 'Sudah klik Setujui, Sorotan, atau Simpan ke Sheets, kok di halaman Beranda belum berubah?',
+          jawab: 'Data disimpan ke Google Sheets dulu agar halaman publik tetap cepat. Klik tombol Terbitkan katalog ke website di pojok kanan atas Panel Pengelola, lalu tunggu 1 sampai 2 menit hingga GitHub Pages selesai memperbarui.'
         },
         {
-          tanya: 'Bagaimana kalau mau mengganti atau menghapus jenis dokumen dan kategori?',
-          jawab: 'Buka tab Kategori di Panel Pengelola. Kamu bisa tambah, ubah nama, atau hapus Jenis dan Kategori lalu klik Simpan perubahan. Dropdown di formulir Tambah Dokumen dan formulir Unggah Peserta langsung mengikuti daftar terbaru.'
+          tanya: 'Bagaimana cara memilih karya yang tampil di carousel Sorotan Beranda tanpa buka Sheets?',
+          jawab: 'Buka Panel Pengelola > tab Koleksi, lalu klik tombol Sorotan di samping dokumen yang diinginkan (langsung tersimpan). Setelah itu klik Terbitkan katalog ke website.'
         },
         {
           tanya: 'Di mana letak pengaturan sensitif seperti token GitHub atau kata sandi pengelola?',
-          jawab: 'Demi keamanan (karena repositori website bersifat publik), token GitHub dan kata sandi pengelola tidak pernah tampil di website. Kelola lewat menu Repositori di Google Sheets (Simpan token GitHub dan Atur akun pengelola).'
+          jawab: 'Demi keamanan (karena repositori website bersifat publik), token GitHub dan kata sandi pengelola hanya disimpan di Script Properties Google Apps Script melalui menu Repositori di Google Sheets.'
         },
         {
-          tanya: 'PDF ukurannya 25 MB, tidak bisa di-upload langsung lewat tombol Upload PDF di web?',
+          tanya: 'PDF ukurannya di atas 12 MB, tidak bisa di-upload langsung di web?',
           jawab: 'Upload langsung lewat web dibatasi 12 MB agar tidak kena batas waktu Apps Script. Untuk file besar, unggah langsung ke folder Koleksi PDF di Google Drive, lalu di formulir Tambah Dokumen cukup klik Pilih dari folder Koleksi PDF.'
         }
       ]
@@ -143,9 +134,10 @@
   };
 
   function renderPanduan(K) {
+    const { e, bacaJson } = U();
     const s = K.situs;
     const d = DATA[peran];
-    const progres = bacaProgres();
+    const progres = bacaJson(localStorage, KUNCI_PROGRES, {});
     const selesai = d.langkah.filter((x) => progres[x.id]).length;
     const persen = Math.round((selesai / d.langkah.length) * 100);
     document.title = 'Buku Panduan · ' + s.nama_repo;
@@ -170,7 +162,7 @@
           </button>
           <button type="button" role="tab" aria-selected="${peran === 'pengelola'}" data-panduan="peran" data-nilai="pengelola">
             <span class="peran-judul">Jalur Pengelola &amp; Pustakawan</span>
-            <span class="peran-sub">Approve, kelola koleksi, kategori, laporan</span>
+            <span class="peran-sub">Approve, kelola koleksi, sorotan, kategori, laporan</span>
           </button>
         </div>
 
@@ -236,21 +228,17 @@
       const b = ev.target.closest('[data-panduan]');
       if (!b || b.tagName !== 'BUTTON') return;
       const aksi = b.dataset.panduan;
-      if (aksi === 'peran') {
-        peran = b.dataset.nilai;
-        return rerender();
-      }
+      if (aksi === 'peran') { peran = b.dataset.nilai; return rerender(); }
       if (aksi === 'cek') {
-        const p = bacaProgres();
+        const { bacaJson, simpanJson } = U();
+        const p = bacaJson(localStorage, KUNCI_PROGRES, {});
         const id = b.dataset.id;
         p[id] = !p[id];
-        simpanProgres(p);
+        simpanJson(localStorage, KUNCI_PROGRES, p);
         toast(p[id] ? 'Langkah ditandai selesai' : 'Tanda selesai dibatalkan');
         return rerender();
       }
-      if (aksi === 'cetak') {
-        window.print();
-      }
+      if (aksi === 'cetak') window.print();
     });
   }
 

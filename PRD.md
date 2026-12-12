@@ -7,7 +7,7 @@
 - **Website live (GitHub Pages):** `https://bdkbandung.github.io/repo-perpustakaan/` (branch `main`, folder `/docs`)
 - **Backend Apps Script & Google OAuth:** aktif di akun instansi (`bdkbdg82@gmail.com`), Web App API terhubung, Google OAuth berstatus *In production* untuk origin `https://bdkbandung.github.io`, Fine-grained token GitHub (`bdkbandung/repo-perpustakaan`, izin `Contents: Read and write`, kedaluwarsa `2027-12-11`) sudah tersimpan aman di `ScriptProperties` Google Sheets
 - **Pengembang / Kredit kaki halaman:** Riffal - Pranata Komputer BDK Bandung (`https://linktr.ee/riffalutama`)
-- **Logo:** `docs/assets/logo-kemenag.png` (708x635 px)
+- **Logo:** `docs/assets/logo-kemenag.png` (180x161 px, ~30 KB, dioptimalkan untuk 2x Retina pada slot 45x40 px)
 - **Referensi fungsional:** `https://repo.bdkjakarta.id/` (katalog modern dengan pencarian terpadu, filter kategori, sorotan pilihan, dan akses dokumen lengkap khusus anggota).
 - **Kendala utama:** anggaran Rp0 (tanpa sewa VPS, server database, atau hosting berbayar), mudah dikelola pustakawan non-IT lewat Google Sheets dan Google Drive, serta ringan dibuka di jaringan kantor maupun ponsel.
 
@@ -16,7 +16,7 @@ Pengunjung tidak pernah mengakses Google Apps Script secara langsung.
 
 1. **Pengelolaan data (Belakang layar):**
    - **Google Drive** (akun khusus perpustakaan): menyimpan seluruh PDF koleksi di dalam satu folder berstatus **Dibatasi** (Restricted).
-   - **Google Sheets**: basis data pustakawan terdiri dari 4 tab (`Koleksi`, `Kategori`, `Anggota`, `Pengaturan`).
+   - **Google Sheets**: basis data pustakawan terdiri dari 7 tab (`Koleksi`, `Kategori`, `Setoran`, `Statistik`, `Anggota`, `Pengelola`, `Pengaturan`).
    - **Google Apps Script** (`apps-script/Code.gs`): hanya dijalankan pustakawan lewat menu `Repositori` untuk menerbitkan `docs/data/catalog.json` ke GitHub, menyinkronkan pendaftar anggota dari Google Form, memberi/mencabut izin baca folder Drive, dan memeriksa izin file.
 2. **Tampilan pengunjung (Depan):**
    - Website statis di folder `docs/` (HTML, CSS, JS murni tanpa framework atau build step), di-host gratis di GitHub Pages atau Cloudflare Pages.
@@ -36,22 +36,25 @@ Pengunjung tidak pernah mengakses Google Apps Script secara langsung.
 - **Tab `Statistik`:** agregasi harian ringan (1 baris/hari = maks 365 baris/tahun): `tanggal`, `sesi`, `pengunjung_unik`, `pembukaan`, `unduhan`, `pengunjung_ids`, `karya_json`.
 - **Tab `Pengelola`:** `email`, `nama`, `status` (`Aktif`/`Nonaktif`) untuk daftar akun Google yang diizinkan membuka Panel Pengelola.
 - **Tab `Pengaturan`:** `nama_repo`, `nama_instansi`, `alamat`, `deskripsi`, `link_daftar`, `email_kontak`, `folder_koleksi_id`, `folder_setoran_id`, `sheet_form`, `github_repo`, `github_branch`, `github_path`, `api_url`, `google_client_id`.
-- **Script Properties (rahasia, tidak terlihat di Sheets):** `GITHUB_TOKEN`, `ADMIN_USER`, `ADMIN_SALT`, `ADMIN_HASH` (SHA-256 salted), dan `SESSION_SECRET` (HMAC untuk token sesi pengelola).
+- **Script Properties (rahasia, tidak terlihat di Sheets):** `GITHUB_TOKEN`, `ADMIN_USER`, `ADMIN_SALT`, `ADMIN_HASH` (HMAC-SHA256 beriterasi `v2:`, kompatibel mundur dengan SHA-256 v1), dan `SESSION_SECRET` (HMAC untuk token sesi pengelola, dirotasi otomatis saat ubah akun pengelola).
 
 ## 5. Ruang Lingkup v1 dan Rencana Lanjutan
-### Sudah tercakup di v1.4 (Laporan Resmi, Panduan Interaktif, Pemilih Drive, & Kelola Kategori)
-- Beranda, Jelajah, Detail dokumen (sampul otomatis halaman 1 PDF di `docs/sampul/`, pratinjau Drive, daftar baca, sitasi APA).
+### Sudah tercakup di v1.5 (Redesign Beranda, Analitik Nyata, Carousel Sorotan, & Penguatan Audit 360 Derajat)
+- **Beranda fokus tunggal & analitik nyata:** hero satu kolom lega dengan konsol pencarian kaca (`.cari-kaca`) serta pita analitik publik nyata (Dokumen terbit, Sesi kunjungan, Pembukaan karya, Unduhan dokumen) yang diambil otomatis dari tab `Statistik` saat katalog diterbitkan (`katalog.statistik`).
+- **Carousel Sorotan Pilihan:** bagian terpisah di bawah hero berupa carousel interaktif (navigasi Sebelumnya/Berikutnya, indikator posisi, tab titik, panah papan ketik, dan usap layar sentuh) untuk seluruh karya yang ditandai Sorotan.
+- **Sorotan 1-klik di Panel Pengelola:** tombol `Jadikan sorotan` / `Di sorotan` langsung di setiap baris tabel tab **Koleksi** (tanpa perlu membuka Google Sheets atau formulir Edit).
 - **Buku Panduan Interaktif (`#/panduan`):** panduan modern untuk 2 jalur peran (Anggota/Peserta & Pengelola/Pustakawan) dengan ringkasan cepat 30 detik, progres checklist tersimpan di browser, tombol aksi langsung, skenario kendala nyata, dan cetak PDF A4.
-- Halaman Anggota (`#/anggota`): login Google, daftar anggota, unggah PDF mandiri (maks 12 MB, cek `%PDF-`), riwayat setoran, daftar baca.
-- Panel Pengelola (`#/pengelola`):
-  - **Anggota:** aktifkan (+ izin Drive otomatis), cabut akses, tolak.
+- **Halaman Anggota (`#/anggota`):** login Google, daftar anggota, unggah PDF mandiri ke folder karantina terpisah `Setoran Masuk` (maks 12 MB, cek `%PDF-`), riwayat setoran, daftar baca.
+- **Panel Pengelola (`#/pengelola`):**
+  - **Anggota:** aktifkan (+ izin Drive otomatis dengan paginasi penuh), cabut akses, tolak.
   - **Setoran:** moderasi unggahan peserta (pratinjau Drive, setujui ke `Koleksi PDF`, atau tolak + hapus file ke Trash).
-  - **Koleksi:** tambah/ubah/hapus dokumen **tanpa copy-paste pindah tab Drive** (tombol *Pilih dari folder Koleksi PDF* + *Upload PDF langsung maks 12 MB*).
+  - **Koleksi:** tambah/ubah/hapus dokumen **tanpa copy-paste pindah tab Drive** (tombol *Pilih dari folder Koleksi PDF* + *Upload PDF langsung maks 12 MB*) serta tombol **1-klik Sorotan**.
   - **Kategori:** tambah, ubah nama, dan hapus pilihan Jenis dokumen dan Kategori topik langsung dari web (sinkron ke tab `Kategori` Sheets).
-  - **Laporan:** pencatatan aktivitas harian anonim ringan (`Statistik` 1 baris/hari), 4 metrik utama (Total Sesi Kunjungan, Pengunjung Unik, Pembukaan Karya, Unduhan Dokumen), Rekapitulasi Aktivitas Harian, Karya Paling Banyak Dibuka, filter periode, cetak PDF resmi A4, dan ekspor CSV.
-  - **Pengaturan:** status integrasi & audit izin file Drive.
+  - **Laporan:** pencatatan aktivitas harian anonim ringan (`Statistik` 1 baris/hari, rate-limited dan validasi `doc_id`), 4 metrik utama, Rekapitulasi Aktivitas Harian, Karya Paling Banyak Dibuka, filter periode, cetak PDF resmi A4, dan ekspor CSV.
+  - **Pengaturan:** status integrasi & audit izin file Drive (termasuk deteksi berbagi `DOMAIN`).
+- **Penguatan keamanan, aksesibilitas, & performa (hasil audit v1.4):** sanitasi formula injection Sheets (`amanSel_`), larangan fallback folder karantina ke folder koleksi, lockout brute-force login sandi (5 gagal -> 15 menit) + HMAC-SHA256 `v2:`, re-validasi status pengelola pada setiap permintaan, `LockService` pada seluruh aksi tulis, mitigasi CLS (min-height konten + font fallback metrik + resize logo 30 KB), perbaikan skip link `#konten`, navigasi mobile 375px tanpa terpotong, dan tombol Google Sign-In rapi di tema gelap.
 
-### Di luar v1.4 (siap ditambah bila dibutuhkan)
+### Di luar v1.5 (siap ditambah bila dibutuhkan)
 - Dokumen publik vs khusus anggota secara terpisah (folder publik + folder anggota) jika sebagian koleksi boleh diunduh bebas.
 - Opsi cuplikan 10 halaman pertama untuk pengunjung non-anggota (`link_preview`).
 - Custom domain kantor (misalnya `repo.bdkbandung.kemenag.go.id` atau domain satker).

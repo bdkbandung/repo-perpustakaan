@@ -27,14 +27,14 @@ repo-perpustakaan/
 
 ### 1. Siapkan Google Drive dan Google Sheets
 1. Pakai akun Google khusus perpustakaan kantor (jangan akun pribadi pegawai).
-2. Buat satu folder di Drive, misalnya `Koleksi Repositori`, lalu pastikan izin folder tersebut **Dibatasi** (bukan "Siapa saja yang memiliki link"). Salin ID folder dari URL Drive (`.../folders/<ID_FOLDER>`).
+2. Buat dua folder terpisah di Drive: `Koleksi PDF` (untuk karya terbit yang dibaca anggota) dan `Setoran Masuk` (folder karantina khusus unggahan anggota yang belum disetujui). Pastikan keduanya berstatus **Dibatasi** (bukan "Siapa saja yang memiliki link") dan salin masing-masing ID folder dari URL Drive (`.../folders/<ID_FOLDER>`). Folder `Setoran Masuk` wajib terpisah dari `Koleksi PDF` agar berkas mentah tidak terbaca anggota lain sebelum disetujui.
 3. Buat satu Google Sheets baru di luar folder koleksi tersebut.
 4. Buka **Ekstensi > Apps Script**:
    - Di pengaturan proyek (ikon gerigi), centang **Tampilkan file manifes "appsscript.json" di editor**.
    - Ganti isi `appsscript.json` dengan isi dari `apps-script/appsscript.json`.
    - Ganti isi `Code.gs` dengan isi dari `apps-script/Code.gs`, lalu simpan.
 5. Muat ulang Google Sheets. Akan muncul menu **Repositori** di bagian atas.
-6. Klik **Repositori > Siapkan sheet (sekali di awal)** dan berikan izin yang diminta Google. Empat tab (`Koleksi`, `Kategori`, `Anggota`, `Pengaturan`) akan terbuat otomatis.
+6. Klik **Repositori > Siapkan sheet (sekali di awal)** dan berikan izin yang diminta Google. Tujuh tab (`Koleksi`, `Kategori`, `Setoran`, `Statistik`, `Anggota`, `Pengelola`, `Pengaturan`) akan terbuat otomatis.
 
 ### 2. Aktifkan Web App API & Masuk dengan Google (untuk halaman Anggota & Panel Pengelola)
 1. **Deploy Apps Script sebagai Web App:**
@@ -64,8 +64,9 @@ repo-perpustakaan/
 5. Lengkapi tab **Pengaturan**:
    - `nama_repo`, `nama_instansi`, `deskripsi`, `email_kontak`
    - `link_daftar`: tautan Google Form pendaftaran anggota
-   - `folder_koleksi_id`: ID folder Drive tempat menyimpan PDF
-   - `sheet_form`: nama tab jawaban Google Form
+   - `folder_koleksi_id`: ID folder Drive `Koleksi PDF` tempat menyimpan PDF terbit
+   - `folder_setoran_id`: ID folder Drive `Setoran Masuk` (wajib terpisah dari `folder_koleksi_id`) untuk karantina unggahan anggota
+   - `sheet_form`: nama tab jawaban Google Form (opsional)
    - `github_repo`: format `pemilik/nama-repo`
 
 ### 4. Logo instansi
@@ -73,12 +74,12 @@ Logo Kementerian Agama sudah terpasang di `docs/assets/logo-kemenag.png`. Jika s
 
 ## Pekerjaan pustakawan sehari-hari
 
-### Menerbitkan dokumen baru
-1. Unggah file PDF ke dalam folder `Koleksi Repositori` di Drive (pastikan tetap berstatus **Dibatasi**).
-2. Di tab **Koleksi**, isi satu baris: judul, penulis (pisahkan dengan `;` jika lebih dari satu), tahun, jenis, kategori, kata kunci, abstrak, dan tempel tautan Drive PDF ke kolom `link_file`.
-3. Centang kolom `sorotan` jika ingin tampil di bagian Sorotan pilihan di beranda.
-4. Ubah kolom `status` menjadi **Terbit**.
-5. Klik **Repositori > Terbitkan katalog ke website**. Kolom `id` dan `tgl_input` terisi otomatis, dan website terbarui dalam 1 sampai 2 menit.
+### Menerbitkan dokumen baru & mengatur Sorotan
+1. Buka **Panel Pengelola > tab Koleksi** di website (atau lewat Google Sheets tab **Koleksi**).
+2. Klik **Pilih dari folder Koleksi PDF** untuk memilih PDF yang sudah ada di Drive, atau klik **Upload PDF langsung (maks 12 MB)** tanpa perlu berpindah tab.
+3. Isi judul, penulis (pisahkan dengan `;` jika lebih dari satu), tahun, jenis, kategori, kata kunci, abstrak, lalu simpan dengan status **Terbit**.
+4. Untuk menaikkan atau menurunkan karya dari **Carousel Sorotan Pilihan** di beranda, cukup klik tombol **Jadikan sorotan** / **Di sorotan** langsung pada baris karya di tabel **Koleksi**.
+5. Klik **Terbitkan katalog ke website** (di Panel Pengelola atau menu Sheets **Repositori**). Sampul halaman pertama PDF, ringkasan analitik beranda, dan `catalog.json` akan diperbarui otomatis dalam 1 sampai 2 menit.
 
 ### Mengaktifkan atau mencabut anggota
 1. Klik **Repositori > Proses anggota (beri/cabut akses)** untuk menarik pendaftar baru dari Google Form ke tab **Anggota** (status awal: `Menunggu`).

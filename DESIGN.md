@@ -33,10 +33,10 @@ Efek `backdrop-filter: blur(18px) saturate(145%)` dipakai sebagai **aksen fungsi
 - **Sampul dokumen proporsi A4 (`210/297`):** menampilkan pratinjau halaman pertama PDF asli (dari `docs/sampul/<ID>.*` yang diekstrak otomatis saat terbit) dengan bingkai punggung jilid tipis; jika sampul gambar belum tersedia atau gagal muat, jatuh otomatis ke tiga nada mineral bumi (`#0E5A4F`, `#1D4B5A`, `#5B4428` di terang; `#14463E`, `#1A3B47`, `#4A3722` di gelap).
 
 ## Ritme Komposisi (RHYTHM 2)
-Setiap bagian di beranda memiliki struktur berbeda sesuai fungsi kontennya:
-1. **Hero asimetris 2 kolom:** kiri berisi judul, pengantar, dan konsol pencarian kaca; kanan menampilkan 1 kartu **Sorotan Utama** di atas lipatan layar agar pengunjung langsung melihat isi koleksi.
-2. **Indeks jenis koleksi (ledger horizontal):** baris indeks tipografi dengan angka tabular, bukan sekadar kumpulan pil.
-3. **Sorotan pilihan (rak editorial):** tata letak sampul A4 yang memberi penekanan berbeda dari daftar biasa.
+Setiap bagian di beranda memiliki fokus tunggal yang lega dan struktur berbeda sesuai fungsi kontennya:
+1. **Hero fokus tunggal (1 kolom lega):** judul, pengantar singkat, **konsol pencarian kaca** (`.cari-kaca`) sebagai titik fokus utama di atas lipatan layar, diikuti **pita analitik nyata** (Dokumen terbit, Sesi kunjungan, Pembukaan karya, Unduhan dokumen) yang bersumber dari `catalog.json`.
+2. **Carousel Sorotan Pilihan:** bagian terpisah dengan ruang napas luas yang menampilkan sampul A4 karya sorotan secara interaktif (tombol Sebelumnya/Berikutnya, penghitung posisi, tab titik, panah papan ketik, dan gulir sentuh).
+3. **Indeks jenis koleksi (ledger horizontal):** baris indeks tipografi dengan angka tabular, bukan sekadar kumpulan pil.
 4. **Baru diterbitkan (indeks katalog 2 kolom):** judul bagian menempel di kiri, daftar arsip berbaris rapi dengan kolom tahun di kanan.
 5. **Panel keanggotaan:** blok gelap mineral dengan kontras tinggi dan alur singkat pendaftaran.
-6. **Kaki halaman:** logo Kemenag, Balai Diklat Keagamaan Bandung, Jl. Soekarno Hatta No. 716 Kota Bandung, dan tanggal pembaruan katalog.
+6. **Kaki halaman:** logo Kemenag (180x161 px optimal), Balai Diklat Keagamaan Bandung, Jl. Soekarno Hatta No. 716 Kota Bandung, kredit pengembang, dan tanggal pembaruan katalog.
