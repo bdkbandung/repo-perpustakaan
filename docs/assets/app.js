@@ -80,8 +80,9 @@ if (typeof document !== 'undefined') {
     catch { toast('Gagal menyalin. Salin manual: ' + teks); }
   }
 
-  const sampul = (it, kecil) => `
-    <div class="sampul nada-${nadaSampul(it.jenis)}${kecil ? ' kecil' : ''}" aria-hidden="true">
+  const sampul = (it, kecil, prioritas) => `
+    <div class="sampul nada-${nadaSampul(it.jenis)}${kecil ? ' kecil' : ''}${it.sampul ? ' bergambar' : ''}" aria-hidden="true">
+      ${it.sampul ? `<img class="sampul-img" src="${e(it.sampul)}" alt="" width="${kecil ? 48 : 210}" height="${kecil ? 68 : 297}" loading="${prioritas ? 'eager' : 'lazy'}"${prioritas ? ' fetchpriority="high"' : ''} onerror="this.remove()">` : ''}
       <span class="sampul-jenis">${e(it.jenis)}</span>
       ${kecil ? '' : `<span class="sampul-judul">${e(it.judul)}</span>`}
       <span class="sampul-tahun">${e(it.tahun || '')}</span>
@@ -141,7 +142,7 @@ if (typeof document !== 'undefined') {
           ${unggulan ? `<aside class="unggulan" aria-label="Sorotan utama">
             <p class="unggulan-label">Sorotan utama</p>
             <a class="unggulan-tautan" href="#/koleksi/${encodeURIComponent(unggulan.id)}">
-              ${sampul(unggulan)}
+              ${sampul(unggulan, false, true)}
               <div class="unggulan-isi">
                 <span class="unggulan-meta">${e(unggulan.jenis)} · ${e(unggulan.tahun || 't.t.')}</span>
                 <span class="unggulan-judul">${e(unggulan.judul)}</span>
@@ -253,7 +254,7 @@ if (typeof document !== 'undefined') {
       <article class="wadah detail">
         <a class="kembali" href="#/jelajah">Kembali ke jelajah</a>
         <div class="detail-atas">
-          ${sampul(it)}
+          ${sampul(it, false, true)}
           <div class="detail-info">
             <p class="detail-jenis">${e(it.jenis)}${it.kategori ? ' · ' + e(it.kategori) : ''}</p>
             <h1>${e(it.judul)}</h1>

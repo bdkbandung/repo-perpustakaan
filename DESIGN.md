@@ -30,7 +30,7 @@ Efek `backdrop-filter: blur(18px) saturate(145%)` dipakai sebagai **aksen fungsi
 
 ## Motif Identitas
 - **Garis kontur topografi Priangan:** pola garis elevasi tipis (SVG inline data-URI) yang muncul di latar kanvas beranda (memberi kedalaman di balik konsol kaca) dan aksen sudut sampul dokumen A4.
-- **Sampul dokumen proporsi A4 (`210/297`):** pembeda warna halus per jenis dokumen menggunakan tiga nada mineral bumi (`#0E5A4F`, `#1D4B5A`, `#5B4428` di terang; `#14463E`, `#1A3B47`, `#4A3722` di gelap).
+- **Sampul dokumen proporsi A4 (`210/297`):** menampilkan pratinjau halaman pertama PDF asli (dari `docs/sampul/<ID>.*` yang diekstrak otomatis saat terbit) dengan bingkai punggung jilid tipis; jika sampul gambar belum tersedia atau gagal muat, jatuh otomatis ke tiga nada mineral bumi (`#0E5A4F`, `#1D4B5A`, `#5B4428` di terang; `#14463E`, `#1A3B47`, `#4A3722` di gelap).
 
 ## Ritme Komposisi (RHYTHM 2)
 Setiap bagian di beranda memiliki struktur berbeda sesuai fungsi kontennya:

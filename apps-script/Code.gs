@@ -23,6 +23,7 @@ var KOLOM_SETORAN = ['id_setoran', 'tgl_setor', 'email', 'nama_penyetor', 'judul
 var KOLOM_PENGELOLA = ['email', 'nama', 'status'];
 var MAKS_PDF_BYTE = 12 * 1024 * 1024;
 var MAKS_ANTREAN_ANGGOTA = 5;
+var MAKS_SAMPUL_PER_TERBIT = 15;
 
 var PENGATURAN_AWAL = [
   ['nama_repo', 'Repositori Perpustakaan', 'Judul besar di beranda'],
@@ -536,6 +537,7 @@ function bangunDanKirimKatalog_(cfg) {
   if (!hasil.katalog.koleksi.length) {
     throw new Error('Belum ada baris berstatus Terbit yang lengkap. Tidak ada yang diterbitkan.');
   }
+  sinkronSampulKeGitHub_(hasil.katalog.koleksi, cfg);
   kirimKeGitHub_(JSON.stringify(hasil.katalog), cfg);
   return hasil;
 }
@@ -584,19 +586,21 @@ function susunKatalog_(rows, idx, cfg) {
 }
 
 function kirimKeGitHub_(json, cfg) {
+  var b64 = Utilities.base64Encode(json, Utilities.Charset.UTF_8);
+  var pesan = 'Terbitkan katalog ' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd HH:mm');
+  unggahFileGitHub_(cfg.github_path || 'docs/data/catalog.json', b64, pesan, cfg);
+}
+
+function unggahFileGitHub_(jalur, kontenBase64, pesan, cfg) {
   var token = PropertiesService.getScriptProperties().getProperty('GITHUB_TOKEN');
   if (!token) throw new Error('Token GitHub belum disimpan. Pakai menu Repositori > Simpan token GitHub.');
   if (!cfg.github_repo) throw new Error('Isi github_repo di tab Pengaturan.');
   var branch = cfg.github_branch || 'main';
-  var url = 'https://api.github.com/repos/' + cfg.github_repo + '/contents/' + (cfg.github_path || 'docs/data/catalog.json');
+  var url = 'https://api.github.com/repos/' + cfg.github_repo + '/contents/' + jalur;
   var headers = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
 
   var lama = UrlFetchApp.fetch(url + '?ref=' + encodeURIComponent(branch), { headers: headers, muteHttpExceptions: true });
-  var body = {
-    message: 'Terbitkan katalog ' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd HH:mm'),
-    content: Utilities.base64Encode(json, Utilities.Charset.UTF_8),
-    branch: branch
-  };
+  var body = { message: pesan, content: kontenBase64, branch: branch };
   if (lama.getResponseCode() === 200) body.sha = JSON.parse(lama.getContentText()).sha;
 
   var res = UrlFetchApp.fetch(url, {
@@ -606,6 +610,65 @@ function kirimKeGitHub_(json, cfg) {
   if (res.getResponseCode() >= 300) {
     throw new Error('GitHub menolak (' + res.getResponseCode() + '). Cek token dan github_repo. Detail: ' + res.getContentText().slice(0, 300));
   }
+}
+
+/**
+ * Mengambil gambar sampul halaman 1 PDF dari Drive (hanya untuk dokumen baru yang
+ * belum punya file di docs/sampul/) lalu mengunggahnya ke GitHub Pages agar pengunjung
+ * publik tetap melihat sampul asli sementara PDF lengkap tetap Dibatasi di Drive.
+ */
+function sinkronSampulKeGitHub_(koleksi, cfg) {
+  var token = PropertiesService.getScriptProperties().getProperty('GITHUB_TOKEN');
+  if (!token || !cfg.github_repo) return;
+  var branch = cfg.github_branch || 'main';
+  var headers = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
+
+  var ada = {};
+  try {
+    var listUrl = 'https://api.github.com/repos/' + cfg.github_repo + '/contents/docs/sampul?ref=' + encodeURIComponent(branch);
+    var resList = UrlFetchApp.fetch(listUrl, { headers: headers, muteHttpExceptions: true });
+    if (resList.getResponseCode() === 200) {
+      JSON.parse(resList.getContentText()).forEach(function (f) {
+        if (f && f.name) ada[f.name.replace(/\.[^.]+$/, '')] = 'sampul/' + f.name;
+      });
+    }
+  } catch (e) {}
+
+  var baru = 0;
+  koleksi.forEach(function (it) {
+    if (ada[it.id]) { it.sampul = ada[it.id]; return; }
+    if (baru >= MAKS_SAMPUL_PER_TERBIT || !it.file) return;
+    try {
+      var gbr = ambilThumbnailDrive_(it.file);
+      if (!gbr) return;
+      var nama = it.id + '.' + gbr.ext;
+      unggahFileGitHub_('docs/sampul/' + nama, Utilities.base64Encode(gbr.bytes), 'Tambah sampul ' + it.id, cfg);
+      it.sampul = 'sampul/' + nama;
+      baru++;
+    } catch (e) {}
+  });
+}
+
+function ambilThumbnailDrive_(fileId) {
+  var meta = Drive.Files.get(fileId, { fields: 'thumbnailLink', supportsAllDrives: true });
+  if (!meta || !meta.thumbnailLink) return null;
+  var url = ubahUkuranThumb_(meta.thumbnailLink, 480);
+  var res = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) {
+    res = UrlFetchApp.fetch(url, { headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true });
+  }
+  if (res.getResponseCode() !== 200) return null;
+  var ct = String(res.getHeaders()['Content-Type'] || res.getHeaders()['content-type'] || '').toLowerCase();
+  var ext = ct.indexOf('png') > -1 ? 'png' : ct.indexOf('webp') > -1 ? 'webp' : ct.indexOf('jpeg') > -1 || ct.indexOf('jpg') > -1 ? 'jpg' : '';
+  if (!ext) return null;
+  var bytes = res.getContent();
+  if (!bytes || bytes.length < 1000) return null;
+  return { bytes: bytes, ext: ext };
+}
+
+function ubahUkuranThumb_(url, lebar) {
+  var s = String(url || '');
+  return /=s\d+/.test(s) ? s.replace(/=s\d+/, '=s' + lebar) : s;
 }
 
 // ---------- Anggota & Izin Drive ----------

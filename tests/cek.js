@@ -7,22 +7,28 @@ const vm = require('node:vm');
 const root = path.resolve(__dirname, '..');
 const app = require(path.join(root, 'docs/assets/app.js'));
 const catalog = JSON.parse(fs.readFileSync(path.join(root, 'docs/data/catalog.json'), 'utf8'));
+assert.ok(Array.isArray(catalog.koleksi), 'catalog.json harus punya array koleksi');
 
-// 1. Uji logika pencarian, filter, urutan, sitasi, rute
-assert.equal(app.cari(catalog.koleksi, { q: 'ekoteologi' }).length, 2);
-assert.equal(app.cari(catalog.koleksi, { q: 'arsip layanan' }).length, 1);
-assert.equal(app.cari(catalog.koleksi, { q: 'tidak-ada-di-sini' }).length, 0);
-assert.equal(app.cari(catalog.koleksi, { jenis: 'Laporan Aktualisasi' }).length, 2);
-assert.equal(app.cari(catalog.koleksi, { kategori: 'Ekoteologi', tahun: '2025' }).length, 1);
+// 1. Uji logika pencarian, filter, urutan, sitasi, rute (pakai data uji tetap)
+const contoh = [
+  { id: 'U-1', judul: 'Pengelolaan Sampah Ekoteologi', penulis: ['Penulis A'], tahun: 2026, jenis: 'Laporan Aktualisasi', kategori: 'Ekoteologi', kata_kunci: ['ekoteologi'], abstrak: '', tgl: '2026-12-10' },
+  { id: 'U-2', judul: 'Digitalisasi Arsip Layanan', penulis: ['Penulis B'], tahun: 2026, jenis: 'Aksi Perubahan', kategori: 'Tata Kelola dan Layanan', kata_kunci: ['arsip', 'layanan'], abstrak: '', tgl: '2026-12-08' },
+  { id: 'U-3', judul: 'Modul Ekoteologi ASN', penulis: ['Penulis C'], tahun: 2025, jenis: 'Laporan Aktualisasi', kategori: 'Ekoteologi', kata_kunci: ['ekoteologi'], abstrak: '', tgl: '2025-09-20' },
+];
+assert.equal(app.cari(contoh, { q: 'ekoteologi' }).length, 2);
+assert.equal(app.cari(contoh, { q: 'arsip layanan' }).length, 1);
+assert.equal(app.cari(contoh, { q: 'tidak-ada-di-sini' }).length, 0);
+assert.equal(app.cari(contoh, { jenis: 'Laporan Aktualisasi' }).length, 2);
+assert.equal(app.cari(contoh, { kategori: 'Ekoteologi', tahun: '2025' }).length, 1);
 
-const urutJudul = app.cari(catalog.koleksi, { urut: 'judul' });
+const urutJudul = app.cari(contoh, { urut: 'judul' });
 assert.ok(urutJudul[0].judul.localeCompare(urutJudul[1].judul, 'id') <= 0);
-const urutTahun = app.cari(catalog.koleksi, { urut: 'tahun' });
+const urutTahun = app.cari(contoh, { urut: 'tahun' });
 assert.ok(urutTahun[0].tahun >= urutTahun[urutTahun.length - 1].tahun);
 
 assert.equal(
-  app.sitasi(catalog.koleksi[0], 'Balai Diklat Keagamaan Bandung'),
-  '[Nama Penulis Contoh 1]. (2026). [Contoh] Penerapan Pengelolaan Sampah Terpilah pada Lingkungan Madrasah. Laporan Aktualisasi. Balai Diklat Keagamaan Bandung.'
+  app.sitasi(contoh[0], 'Balai Diklat Keagamaan Bandung'),
+  'Penulis A. (2026). Pengelolaan Sampah Ekoteologi. Laporan Aktualisasi. Balai Diklat Keagamaan Bandung.'
 );
 
 assert.deepEqual(app.bacaRute('#/koleksi/REP-2026-0001'), { halaman: 'koleksi', id: 'REP-2026-0001', p: {} });
@@ -83,6 +89,7 @@ assert.throws(() => gas.validasiSetoranInput_({ judul: 'Uji', jenis: '', pdf_bas
 const strOk = gas.validasiSetoranInput_({ judul: 'Laporan Uji', jenis: 'Laporan Aktualisasi', nama_file: 'laporan<jahat>', pdf_base64: pdfAsli });
 assert.equal(strOk.nama_file, 'laporanjahat.pdf');
 assert.equal(gas.idSetoranBaru_(['STR-2026-0001', 'STR-2026-0004'], 2026), 'STR-2026-0005');
+assert.equal(gas.ubahUkuranThumb_('https://lh3.googleusercontent.com/abc=s220', 480), 'https://lh3.googleusercontent.com/abc=s480');
 
 const idx = gas.indeksKolom_(gas.KOLOM_KOLEKSI, gas.KOLOM_KOLEKSI);
 const hasil = gas.susunKatalog_([
