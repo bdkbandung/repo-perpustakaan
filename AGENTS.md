@@ -8,8 +8,11 @@ Baca file ini terlebih dahulu di setiap sesi baru agar tidak mengulang pertanyaa
 ## Keputusan yang sudah dikunci
 - **Instansi:** Balai Diklat Keagamaan Bandung (Kementerian Agama RI).
 - **Alamat:** Jl. Soekarno Hatta No. 716 Kota Bandung.
-- **Logo resmi:** `docs/assets/logo-kemenag.png` (708x635 px, tampilkan dengan proporsi 45x40 px).
-- **Arsitektur:** Hybrid statis (`docs/` di GitHub Pages / Cloudflare Pages) + Google Sheets & Drive + Apps Script hanya untuk tombol Publish dan sinkronisasi anggota.
-- **Hak akses v1:** katalog & abstrak terbuka publik; file PDF khusus anggota (dikelola via izin folder Google Drive).
+- **Logo resmi:** `docs/assets/logo-kemenag.png` (708x635 px, tampilkan dengan proporsi 45x40 px dan dipakai sebagai favicon).
+- **Repositori & Hosting:** `https://github.com/bdkbandung/repo-perpustakaan` (Public, kontributor: `riffalutama`), GitHub Pages live di `https://bdkbandung.github.io/repo-perpustakaan/` (branch `main`, folder `/docs`).
+- **Arsitektur:** Hybrid statis (`docs/` di GitHub Pages) + Google Sheets & Drive + Apps Script Web App (`doPost`) untuk halaman Anggota & Panel Pengelola, dan menu Sheets untuk tombol Publish.
+- **Hak akses v1.1:** katalog & abstrak terbuka publik; file PDF khusus anggota (dikelola via izin folder Google Drive); verifikasi Google `id_token` di server dan sesi pengelola pakai hash SHA-256 salted + HMAC di `ScriptProperties`.
 - **Tema:** Kabut Priangan & Basal Gelap (bukan krem-hijau mainstream), sentuhan ekoteologi lewat kontur topografi, efek glassmorphism terukur pada 2 elemen fokus (navbar mengambang & konsol pencarian beranda), wajib mendukung tema terang dan gelap.
+- **Aturan dokumentasi:** setiap kali ada perubahan fitur, konfigurasi, arsitektur, atau deployment, **selalu perbarui file Markdown terkait** (`PRD.md`, `DESIGN.md`, `AGENTS.md`, `README.md`) sebelum commit.
+- **Aturan keamanan (wajib):** karena repositori bersifat **Public**, DILARANG keras memasukkan, meng-commit, atau men-push data sensitif apa pun (token GitHub, kata sandi, hash sandi, `SESSION_SECRET`, `client_secret*.json`, file `.env`, email/data pribadi anggota asli, atau link dokumen internal yang belum diterbitkan). Semua rahasia hanya disimpan di `PropertiesService.getScriptProperties()` pada Google Apps Script.
 - **Kebersihan kode:** tetap sederhana tanpa bundler/framework eksternal (ponytail), tanpa karakter em-dash di teks maupun dokumen, selalu jalankan `node tests/cek.js` setelah perubahan.

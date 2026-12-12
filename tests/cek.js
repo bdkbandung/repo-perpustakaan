@@ -152,10 +152,12 @@ for (const [nama, fg, bg, min] of pasangan) {
 }
 assert.deepEqual(gagalKontras, [], 'Kontras gagal: ' + gagalKontras.join('; '));
 
-// 4. Cek bebas em-dash (R-02), batas glassmorphism (R-10), logo & semantik dasar (R-39)
+// 4. Cek bebas em-dash (R-02), bebas rahasia/token, batas glassmorphism (R-10), logo & semantik dasar (R-39)
+const polaRahasia = /(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|GOCSPX-[A-Za-z0-9_-]{10,}|BEGIN (RSA |EC )?PRIVATE KEY)/;
 for (const f of ['PRD.md', 'DESIGN.md', 'AGENTS.md', 'README.md', 'docs/index.html', 'docs/assets/app.js', 'docs/assets/portal.js', 'docs/assets/style.css', 'docs/data/catalog.json', 'apps-script/Code.gs']) {
   const isi = fs.readFileSync(path.join(root, f), 'utf8');
   assert.ok(!isi.includes('\u2014'), 'Ditemukan em-dash di ' + f);
+  assert.ok(!polaRahasia.test(isi), 'Terdeteksi pola token/rahasia di ' + f);
 }
 const css = fs.readFileSync(path.join(root, 'docs/assets/style.css'), 'utf8');
 const jmlKaca = (css.match(/(?<!-)backdrop-filter:/g) || []).length;

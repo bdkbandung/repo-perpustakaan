@@ -44,8 +44,8 @@ repo-perpustakaan/
    - Buka [console.cloud.google.com](https://console.cloud.google.com/), buat proyek baru (misalnya `repo-bdk-bandung`).
    - Buka **APIs & Services > OAuth consent screen**, pilih **External**, isi nama aplikasi `Repositori BDK Bandung` dan email perpustakaan.
    - Buka **APIs & Services > Credentials > Create Credentials > OAuth client ID > Web application**.
-   - Pada **Authorized JavaScript origins**, masukkan alamat website Anda (misalnya `https://namarepo.pages.dev` atau `https://username.github.io`, dan `http://127.0.0.1:4173` bila ingin menguji lokal).
-   - Salin **Client ID** ke baris `google_client_id` di tab **Pengaturan**.
+   - Pada **Authorized JavaScript origins**, masukkan `https://bdkbandung.github.io` (dan `http://127.0.0.1:4173` bila ingin menguji lokal).
+   - Salin **Client ID** ke baris `google_client_id` di tab **Pengaturan**. Jangan pernah menyimpan file `client_secret*.json` atau token apa pun ke dalam repositori GitHub ini.
 3. **Siapkan akses pengelola:**
    - Tambahkan email Google pustakawan di tab **Pengelola** dengan status **Aktif** (untuk masuk lewat tombol Google di Panel Pengelola).
    - Opsional: klik menu **Repositori > Atur akun pengelola (username & sandi)** jika ingin menyediakan login username & kata sandi.
