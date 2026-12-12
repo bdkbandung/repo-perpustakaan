@@ -601,19 +601,23 @@ function apiCatatAktivitas_(req) {
     if (last >= 2) {
       var tanggalList = sh.getRange(2, 1, last - 1, 1).getValues();
       for (var i = tanggalList.length - 1; i >= 0; i--) {
-        var v = tanggalList[i][0];
-        var s = v instanceof Date ? Utilities.formatDate(v, 'Asia/Jakarta', 'yyyy-MM-dd') : String(v || '').slice(0, 10);
-        if (s === tgl) { barisNo = i + 2; break; }
+        if (normTanggal_(tanggalList[i][0]) === tgl) { barisNo = i + 2; break; }
       }
     }
     if (barisNo > 0) {
       cur = sh.getRange(barisNo, 1, 1, KOLOM_STATISTIK.length).getValues()[0];
+      cur[0] = tgl;
     } else {
       cur = [tgl, 0, 0, 0, 0, '', '{}'];
     }
     var hasil = perbaruiBarisStatistik_(cur, tipe, visitor, docId);
-    if (barisNo > 0) sh.getRange(barisNo, 1, 1, KOLOM_STATISTIK.length).setValues([hasil]);
-    else sh.appendRow(hasil);
+    if (barisNo > 0) {
+      sh.getRange(barisNo, 1).setNumberFormat('@');
+      sh.getRange(barisNo, 1, 1, KOLOM_STATISTIK.length).setValues([hasil]);
+    } else {
+      sh.getRange(last + 1, 1).setNumberFormat('@');
+      sh.getRange(last + 1, 1, 1, KOLOM_STATISTIK.length).setValues([hasil]);
+    }
     return { ok: true };
   } finally {
     lock.releaseLock();
@@ -625,9 +629,7 @@ function apiLaporanStatistik_(req) {
   var sh = ss.getSheetByName(SHEET.STATISTIK);
   var raw = (sh && sh.getLastRow() >= 2) ? sh.getDataRange().getValues().slice(1) : [];
   var baris = raw.map(function (r) {
-    var v = r[0];
-    var t = v instanceof Date ? Utilities.formatDate(v, 'Asia/Jakarta', 'yyyy-MM-dd') : String(v || '').slice(0, 10);
-    return [t, Number(r[1]) || 0, Number(r[2]) || 0, Number(r[3]) || 0, Number(r[4]) || 0, String(r[5] || ''), String(r[6] || '{}')];
+    return [normTanggal_(r[0]), Number(r[1]) || 0, Number(r[2]) || 0, Number(r[3]) || 0, Number(r[4]) || 0, String(r[5] || ''), String(r[6] || '{}')];
   }).filter(function (r) { return /^\d{4}-\d{2}-\d{2}$/.test(r[0]); });
 
   var judulMap = {};
@@ -1104,6 +1106,19 @@ function perbaruiBarisStatistik_(cur, tipe, visitor, docId) {
   return [tgl, sesi, unik, buka, unduh, ids.join(','), JSON.stringify(karya)];
 }
 
+function normTanggal_(v) {
+  if (v instanceof Date && !isNaN(v.getTime())) {
+    return Utilities.formatDate(v, 'Asia/Jakarta', 'yyyy-MM-dd');
+  }
+  var s = String(v || '').trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  if (s) {
+    var d = new Date(s);
+    if (!isNaN(d.getTime())) return Utilities.formatDate(d, 'Asia/Jakarta', 'yyyy-MM-dd');
+  }
+  return '';
+}
+
 function susunLaporanStatistik_(baris, periode, hariIni, dariIn, sampaiIn, judulMap) {
   var tahun = hariIni.slice(0, 4);
   var bulan = hariIni.slice(0, 7);
@@ -1125,7 +1140,25 @@ function susunLaporanStatistik_(baris, periode, hariIni, dariIn, sampaiIn, judul
   }
 
   var peta = {};
-  baris.forEach(function (r) { peta[r[0]] = r; });
+  baris.forEach(function (r) {
+    var k = r[0];
+    if (!peta[k]) {
+      peta[k] = [k, r[1], r[2], r[3], r[4], r[5], r[6]];
+    } else {
+      var prev = peta[k];
+      prev[1] += r[1];
+      prev[2] += r[2];
+      prev[3] += r[3];
+      prev[4] += r[4];
+      prev[5] = [prev[5], r[5]].filter(Boolean).join(',');
+      try {
+        var o1 = JSON.parse(prev[6] || '{}') || {};
+        var o2 = JSON.parse(r[6] || '{}') || {};
+        Object.keys(o2).forEach(function (id) { o1[id] = (Number(o1[id]) || 0) + (Number(o2[id]) || 0); });
+        prev[6] = JSON.stringify(o1);
+      } catch (e) {}
+    }
+  });
 
   var harian = [];
   var totalSesi = 0, totalBuka = 0, totalUnduh = 0, totalUnikFallback = 0;

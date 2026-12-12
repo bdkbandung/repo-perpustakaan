@@ -47,6 +47,7 @@ const gas = {
     base64Decode: (s) => [...Buffer.from(s, 'base64')],
     base64DecodeWebSafe: (s) => Buffer.from(s, 'base64url'),
     newBlob: (buf) => ({ getDataAsString: () => Buffer.from(buf).toString('utf8') }),
+    formatDate: (d) => new Date(d.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10),
   }
 };
 vm.runInNewContext(fs.readFileSync(path.join(root, 'apps-script/Code.gs'), 'utf8'), gas);
@@ -110,6 +111,17 @@ assert.equal(lap.ringkasan.pembukaan, 1);
 assert.equal(lap.ringkasan.unduhan, 1);
 assert.equal(lap.harian.length, 12);
 assert.equal(lap.top_karya[0].judul, 'SIMPEL');
+assert.equal(gas.normTanggal_('2026-12-12'), '2026-12-12');
+assert.equal(gas.normTanggal_(new Date('2026-12-12T00:00:00+07:00')), '2026-12-12');
+assert.equal(gas.normTanggal_('Sat Dec 12 2026 00:00:00 GMT+0700 (Western Indonesia Time)'), '2026-12-12');
+const lapGabung = gas.susunLaporanStatistik_([
+  ['2026-12-12', 1, 1, 1, 0, 'v1', '{"REP-2025-0001":1}'],
+  ['2026-12-12', 2, 1, 1, 1, 'v2', '{"REP-2025-0001":2}'],
+], 'bulan_ini', '2026-12-12', '', '', { 'REP-2025-0001': { judul: 'SIMPEL', jenis: 'Laporan Aktualisasi' } });
+assert.equal(lapGabung.ringkasan.sesi, 3);
+assert.equal(lapGabung.ringkasan.pengunjung_unik, 2);
+assert.equal(lapGabung.ringkasan.pembukaan, 2);
+assert.equal(lapGabung.top_karya[0].pembukaan, 3);
 
 const idx = gas.indeksKolom_(gas.KOLOM_KOLEKSI, gas.KOLOM_KOLEKSI);
 const hasil = gas.susunKatalog_([
