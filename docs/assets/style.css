@@ -623,8 +623,11 @@ input::placeholder, textarea::placeholder { color: var(--redup); }
 .kaki-isi { padding-block: 1.85rem; display: flex; justify-content: space-between; align-items: center; gap: 1.25rem 2rem; flex-wrap: wrap; font-size: .9rem; color: var(--redup); }
 .kaki-identitas { display: flex; align-items: center; gap: .85rem; }
 .kaki-identitas img { flex: none; width: 36px; height: 32px; object-fit: contain; }
-.kaki-nama, .kaki-alamat, .kaki-info { margin: 0; }
+.kaki-nama, .kaki-alamat, .kaki-info, .kaki-kredit { margin: 0; }
 .kaki-nama strong { color: var(--tinta); }
+.kaki-kanan { text-align: right; display: grid; gap: .25rem; }
+.kaki-kredit a { font-weight: 600; }
+@media (max-width: 44rem) { .kaki-kanan { text-align: left; } }
 
 /* ---------- Toast ---------- */
 .toast {

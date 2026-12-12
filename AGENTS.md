@@ -10,6 +10,7 @@ Baca file ini terlebih dahulu di setiap sesi baru agar tidak mengulang pertanyaa
 - **Alamat:** Jl. Soekarno Hatta No. 716 Kota Bandung.
 - **Logo resmi:** `docs/assets/logo-kemenag.png` (708x635 px, tampilkan dengan proporsi 45x40 px dan dipakai sebagai favicon).
 - **Repositori & Hosting:** `https://github.com/bdkbandung/repo-perpustakaan` (Public, kontributor: `riffalutama`), GitHub Pages live di `https://bdkbandung.github.io/repo-perpustakaan/` (branch `main`, folder `/docs`).
+- **Kredit kaki halaman:** `Dikembangkan oleh Riffal - Pranata Komputer BDK Bandung` bertautan ke `https://linktr.ee/riffalutama`.
 - **Arsitektur:** Hybrid statis (`docs/` di GitHub Pages) + Google Sheets & Drive + Apps Script Web App (`doPost`) untuk halaman Anggota & Panel Pengelola, dan menu Sheets untuk tombol Publish.
 - **Fitur v1.4:** katalog statis + sampul otomatis halaman 1 PDF (`docs/sampul/`), Buku Panduan interaktif (`#/panduan`, `docs/assets/panduan.js`), halaman Anggota (`#/anggota`) dengan unggah PDF mandiri (maks 12 MB, cek `%PDF-`), Panel Pengelola (`#/pengelola`) lengkap dengan tab Anggota, Setoran, Koleksi (pemilih file Drive + upload langsung tanpa pindah tab), Kategori (tambah/edit/hapus), Laporan statistik resmi (agregasi harian tab `Statistik`, cetak PDF A4, ekspor CSV), dan Pengaturan.
 - **Tema:** Kabut Priangan & Basal Gelap (bukan krem-hijau mainstream), sentuhan ekoteologi lewat kontur topografi, efek glassmorphism terukur pada 2 elemen fokus (navbar mengambang & konsol pencarian beranda), wajib mendukung tema terang dan gelap.
