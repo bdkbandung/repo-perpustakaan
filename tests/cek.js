@@ -1,0 +1,171 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const vm = require('node:vm');
+
+const root = path.resolve(__dirname, '..');
+const app = require(path.join(root, 'docs/assets/app.js'));
+const catalog = JSON.parse(fs.readFileSync(path.join(root, 'docs/data/catalog.json'), 'utf8'));
+
+// 1. Uji logika pencarian, filter, urutan, sitasi, rute
+assert.equal(app.cari(catalog.koleksi, { q: 'ekoteologi' }).length, 2);
+assert.equal(app.cari(catalog.koleksi, { q: 'arsip layanan' }).length, 1);
+assert.equal(app.cari(catalog.koleksi, { q: 'tidak-ada-di-sini' }).length, 0);
+assert.equal(app.cari(catalog.koleksi, { jenis: 'Laporan Aktualisasi' }).length, 2);
+assert.equal(app.cari(catalog.koleksi, { kategori: 'Ekoteologi', tahun: '2025' }).length, 1);
+
+const urutJudul = app.cari(catalog.koleksi, { urut: 'judul' });
+assert.ok(urutJudul[0].judul.localeCompare(urutJudul[1].judul, 'id') <= 0);
+const urutTahun = app.cari(catalog.koleksi, { urut: 'tahun' });
+assert.ok(urutTahun[0].tahun >= urutTahun[urutTahun.length - 1].tahun);
+
+assert.equal(
+  app.sitasi(catalog.koleksi[0], 'Balai Diklat Keagamaan Bandung'),
+  '[Nama Penulis Contoh 1]. (2026). [Contoh] Penerapan Pengelolaan Sampah Terpilah pada Lingkungan Madrasah. Laporan Aktualisasi. Balai Diklat Keagamaan Bandung.'
+);
+
+assert.deepEqual(app.bacaRute('#/koleksi/REP-2026-0001'), { halaman: 'koleksi', id: 'REP-2026-0001', p: {} });
+assert.deepEqual(app.bacaRute('#/jelajah?q=arsip&tahun=2026'), { halaman: 'jelajah', id: '', p: { q: 'arsip', tahun: '2026' } });
+assert.deepEqual(app.bacaRute(''), { halaman: 'beranda', id: '', p: {} });
+
+// 2. Uji fungsi murni & keamanan Apps Script (Code.gs)
+const crypto = require('node:crypto');
+const gas = {
+  Utilities: {
+    DigestAlgorithm: { SHA_256: 'sha256' },
+    Charset: { UTF_8: 'utf8' },
+    computeDigest: (alg, text) => [...crypto.createHash(alg).update(text, 'utf8').digest()],
+    computeHmacSha256Signature: (text, secret) => [...crypto.createHmac('sha256', secret).update(text, 'utf8').digest()],
+    base64EncodeWebSafe: (v) => Buffer.from(typeof v === 'string' ? v : Uint8Array.from(v)).toString('base64url'),
+    base64DecodeWebSafe: (s) => Buffer.from(s, 'base64url'),
+    newBlob: (buf) => ({ getDataAsString: () => Buffer.from(buf).toString('utf8') }),
+  }
+};
+vm.runInNewContext(fs.readFileSync(path.join(root, 'apps-script/Code.gs'), 'utf8'), gas);
+
+assert.equal(gas.ambilFileId_('https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view?usp=sharing'), '1AbCdEfGhIjKlMnOpQrStUvWxYz');
+assert.equal(gas.ambilFileId_('https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWxYz'), '1AbCdEfGhIjKlMnOpQrStUvWxYz');
+assert.equal(gas.ambilFileId_('1AbCdEfGhIjKlMnOpQrStUvWxYz'), '1AbCdEfGhIjKlMnOpQrStUvWxYz');
+assert.equal(gas.ambilFileId_('bukan-link'), '');
+assert.equal(gas.idBaru_(['REP-2026-0001', 'REP-2026-0009'], 2026), 'REP-2026-0010');
+assert.deepEqual([...gas.pisah_('A; B\nC ; ')], ['A', 'B', 'C']);
+
+// Uji hash sandi & token sesi HMAC
+const h1 = gas.buatHashSandi_('garam-1', 'SandiKuat123');
+const h2 = gas.buatHashSandi_('garam-1', 'SandiKuat123');
+const h3 = gas.buatHashSandi_('garam-1', 'SandiSalah');
+assert.equal(h1, h2);
+assert.notEqual(h1, h3);
+assert.equal(gas.samaTetap_(h1, h2), true);
+assert.equal(gas.samaTetap_(h1, h3), false);
+
+const tok = gas.buatTokenSesi_({ sub: 'admin@kemenag.go.id', nama: 'Admin' }, 'rahasia-uji', 600);
+const klaim = gas.verifikasiTokenSesi_(tok, 'rahasia-uji');
+assert.equal(klaim.sub, 'admin@kemenag.go.id');
+assert.equal(gas.verifikasiTokenSesi_(tok + 'x', 'rahasia-uji'), null);
+assert.equal(gas.verifikasiTokenSesi_(tok, 'rahasia-lain'), null);
+const tokHabis = gas.buatTokenSesi_({ sub: 'admin', nama: 'Admin' }, 'rahasia-uji', -10);
+assert.equal(gas.verifikasiTokenSesi_(tokHabis, 'rahasia-uji'), null);
+
+// Uji validasi input koleksi
+assert.throws(() => gas.validasiKoleksiInput_({ status: 'Terbit', judul: 'Ada Judul', link_file: 'bukan-id' }));
+assert.throws(() => gas.validasiKoleksiInput_({ status: 'Draft', judul: '' }));
+assert.throws(() => gas.validasiKoleksiInput_({ status: 'Draft', judul: 'Valid', tahun: 1800 }));
+assert.equal(gas.validasiKoleksiInput_({ status: 'Draft', judul: 'Draft Boleh Tanpa File', link_file: '' }).status, 'Draft');
+
+const idx = gas.indeksKolom_(gas.KOLOM_KOLEKSI, gas.KOLOM_KOLEKSI);
+const hasil = gas.susunKatalog_([
+  ['REP-2026-0001', 'Terbit', 'Judul Sah', 'A; B', 2026, 'Laporan Aktualisasi', 'Ekoteologi', 'k1; k2', 'Abstrak', 'https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWxYz/view', true, '2026-12-01'],
+  ['REP-2026-0002', 'Draft', 'Masih Draft', 'C', 2026, 'Aksi Perubahan', 'Ekoteologi', '', '', '1AbCdEfGhIjKlMnOpQrStUvWxYz', false, '2026-12-02'],
+  ['REP-2026-0003', 'Terbit', 'Tanpa File', 'D', 2026, 'Aksi Perubahan', 'Ekoteologi', '', '', 'kosong', false, '2026-12-03'],
+], idx, { nama_repo: 'Repo Uji', nama_instansi: 'Balai Diklat Keagamaan Bandung', alamat: 'Jl. Soekarno Hatta No. 716 Kota Bandung' });
+assert.equal(hasil.katalog.koleksi.length, 1);
+assert.equal(hasil.katalog.situs.alamat, 'Jl. Soekarno Hatta No. 716 Kota Bandung');
+assert.equal(hasil.dilewati.length, 1);
+
+// 3. Uji kontras WCAG 2.x (R-25) untuk tema Kabut Priangan (terang) & Basal Gelap (gelap)
+function lum(hex) {
+  const rgb = hex.replace('#', '').match(/../g).map((h) => {
+    const c = parseInt(h, 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2];
+}
+function rasio(a, b) {
+  const [l1, l2] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return (l1 + 0.05) / (l2 + 0.05);
+}
+
+const pasangan = [
+  // Tema terang (Kabut Priangan)
+  ['terang: tinta / kertas', '#0F201E', '#E9EFEC', 4.5],
+  ['terang: tinta / permukaan', '#0F201E', '#F7FAF8', 4.5],
+  ['terang: redup / kertas', '#3C504C', '#E9EFEC', 4.5],
+  ['terang: redup / permukaan', '#3C504C', '#F7FAF8', 4.5],
+  ['terang: tautan / kertas', '#0E5A4F', '#E9EFEC', 4.5],
+  ['terang: tautan / permukaan', '#0E5A4F', '#F7FAF8', 4.5],
+  ['terang: aksen teks / kertas', '#8A5706', '#E9EFEC', 4.5],
+  ['terang: aksen teks / permukaan', '#8A5706', '#F7FAF8', 4.5],
+  ['terang: tombol utama', '#FFFFFF', '#0E5A4F', 4.5],
+  ['terang: tombol utama hover', '#FFFFFF', '#09443C', 4.5],
+  ['terang: sampul-0', '#F4F7F5', '#0E5A4F', 4.5],
+  ['terang: sampul-1', '#F4F7F5', '#1C4B5C', 4.5],
+  ['terang: sampul-2', '#F4F7F5', '#5A4329', 4.5],
+  ['terang: batas kontrol / kertas', '#677A75', '#E9EFEC', 3.0],
+  ['terang: batas kontrol / permukaan', '#677A75', '#F7FAF8', 3.0],
+  ['panel ajak: judul / latar', '#EFF6F4', '#0F2D28', 4.5],
+  ['panel ajak: isi / latar', '#B6CEC8', '#0F2D28', 4.5],
+  ['panel ajak: tombol aksen', '#0C1D1A', '#E6B552', 4.5],
+  ['terang: lencana aktif', '#0B4A40', '#D6EFE8', 4.5],
+  ['terang: lencana tunggu', '#744704', '#F6E9C8', 4.5],
+  ['terang: lencana mati', '#7D2020', '#F7DFDF', 4.5],
+  ['terang: lencana netral', '#2E403C', '#DCE5E1', 4.5],
+  // Tema gelap (Basal Gelap)
+  ['gelap: tinta / kertas', '#E6F1EE', '#091312', 4.5],
+  ['gelap: tinta / permukaan', '#E6F1EE', '#11201E', 4.5],
+  ['gelap: redup / kertas', '#9AB3AC', '#091312', 4.5],
+  ['gelap: redup / permukaan', '#9AB3AC', '#11201E', 4.5],
+  ['gelap: tautan / kertas', '#5AD4B8', '#091312', 4.5],
+  ['gelap: tautan / permukaan', '#5AD4B8', '#11201E', 4.5],
+  ['gelap: aksen teks / kertas', '#E2B24E', '#091312', 4.5],
+  ['gelap: aksen teks / permukaan', '#E2B24E', '#11201E', 4.5],
+  ['gelap: tombol utama', '#061815', '#5AD4B8', 4.5],
+  ['gelap: tombol utama hover', '#061815', '#7BE0C8', 4.5],
+  ['gelap: sampul-0', '#F4F7F5', '#144840', 4.5],
+  ['gelap: sampul-1', '#F4F7F5', '#1A3D4B', 4.5],
+  ['gelap: sampul-2', '#F4F7F5', '#4A3722', 4.5],
+  ['gelap: batas kontrol / kertas', '#68807A', '#091312', 3.0],
+  ['gelap: batas kontrol / permukaan', '#68807A', '#11201E', 3.0],
+  ['gelap panel ajak: isi / latar', '#B6CEC8', '#132B27', 4.5],
+  ['gelap: lencana aktif', '#8CE4CE', '#13362F', 4.5],
+  ['gelap: lencana tunggu', '#F0CA73', '#3A2B0E', 4.5],
+  ['gelap: lencana mati', '#F6A8A8', '#3F1B1B', 4.5],
+  ['gelap: lencana netral', '#C3D4CF', '#1E2E2B', 4.5],
+];
+
+const gagalKontras = [];
+for (const [nama, fg, bg, min] of pasangan) {
+  const r = rasio(fg, bg);
+  if (r < min) gagalKontras.push(`${nama}: ${r.toFixed(2)} < ${min}`);
+  console.log(`  [${r >= min ? 'PASS' : 'FAIL'}] ${nama}: ${r.toFixed(2)}:1 (min ${min}:1)`);
+}
+assert.deepEqual(gagalKontras, [], 'Kontras gagal: ' + gagalKontras.join('; '));
+
+// 4. Cek bebas em-dash (R-02), batas glassmorphism (R-10), logo & semantik dasar (R-39)
+for (const f of ['PRD.md', 'DESIGN.md', 'AGENTS.md', 'README.md', 'docs/index.html', 'docs/assets/app.js', 'docs/assets/portal.js', 'docs/assets/style.css', 'docs/data/catalog.json', 'apps-script/Code.gs']) {
+  const isi = fs.readFileSync(path.join(root, f), 'utf8');
+  assert.ok(!isi.includes('\u2014'), 'Ditemukan em-dash di ' + f);
+}
+const css = fs.readFileSync(path.join(root, 'docs/assets/style.css'), 'utf8');
+const jmlKaca = (css.match(/(?<!-)backdrop-filter:/g) || []).length;
+assert.ok(jmlKaca >= 1 && jmlKaca <= 2, 'R-10: backdrop-filter harus 1-2 elemen, ditemukan ' + jmlKaca);
+
+const html = fs.readFileSync(path.join(root, 'docs/index.html'), 'utf8');
+assert.ok(html.includes('<html lang="id">'), 'html lang wajib ada');
+assert.ok(html.includes('<header') && html.includes('<nav') && html.includes('<main') && html.includes('<footer'), 'landmark wajib lengkap');
+assert.ok(html.includes('assets/logo-kemenag.png'), 'logo Kemenag wajib terpasang');
+assert.ok(fs.existsSync(path.join(root, 'docs/assets/logo-kemenag.png')), 'file logo Kemenag harus ada');
+assert.ok(!/user-scalable\s*=\s*no|maximum-scale\s*=\s*1\b/i.test(html), 'viewport tidak boleh mengunci zoom');
+
+console.log(`Semua pengujian lulus (glassmorphism: ${jmlKaca} elemen).`);

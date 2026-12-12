@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Repositori Perpustakaan · Balai Diklat Keagamaan Bandung</title>
+  <meta name="description" content="Katalog laporan aktualisasi, aksi perubahan, dan karya tulis Balai Diklat Keagamaan Bandung. Dokumen lengkap khusus anggota.">
+  <meta name="theme-color" content="#0E5A4F">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" media="print" onload="this.media='all'">
+  <noscript><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"></noscript>
+  <script>
+    (function () {
+      var t = localStorage.getItem('tema');
+      if (!t) t = matchMedia('(prefers-color-scheme: dark)').matches ? 'gelap' : 'terang';
+      document.documentElement.dataset.tema = t;
+    })();
+  </script>
+  <link rel="stylesheet" href="assets/style.css">
+  <script src="assets/portal.js" defer></script>
+  <script src="assets/app.js" defer></script>
+</head>
+<body>
+  <a class="lewati" href="#konten">Langsung ke konten</a>
+
+  <header class="kepala">
+    <div class="wadah kepala-isi">
+      <a class="merek" href="#/">
+        <img class="logo-instansi" src="assets/logo-kemenag.png" alt="Logo Kementerian Agama RI" width="45" height="40" fetchpriority="high">
+        <span class="merek-teks">
+          <span class="merek-nama" data-situs="nama_repo">Repositori Perpustakaan</span>
+          <span class="merek-instansi" data-situs="nama_instansi">Balai Diklat Keagamaan Bandung</span>
+        </span>
+      </a>
+      <nav class="navigasi" aria-label="Utama">
+        <a href="#/" data-nav="beranda">Beranda</a>
+        <a href="#/jelajah" data-nav="jelajah">Jelajah</a>
+        <a href="#/anggota" data-nav="anggota">Anggota</a>
+        <a href="#/pengelola" data-nav="pengelola">Pengelola</a>
+      </nav>
+      <button class="tombol-tema" type="button" aria-label="Ganti ke tema gelap">
+        <svg class="ikon-bulan" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z" fill="currentColor"/></svg>
+        <svg class="ikon-matahari" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="12" cy="12" r="4.5" fill="currentColor"/><g stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 2v2.5M12 19.5V22M2 12h2.5M19.5 12H22M4.9 4.9l1.8 1.8M17.3 17.3l1.8 1.8M4.9 19.1l1.8-1.8M17.3 6.7l1.8-1.8"/></g></svg>
+      </button>
+    </div>
+  </header>
+
+  <main id="konten" tabindex="-1">
+    <div class="wadah status-muat" role="status">Memuat katalog...</div>
+  </main>
+
+  <footer class="kaki">
+    <div class="wadah kaki-isi">
+      <div class="kaki-identitas">
+        <img src="assets/logo-kemenag.png" alt="" width="36" height="32" loading="lazy">
+        <div>
+          <p class="kaki-nama"><strong data-situs="nama_instansi">Balai Diklat Keagamaan Bandung</strong></p>
+          <p class="kaki-alamat" data-situs="alamat">Jl. Soekarno Hatta No. 716 Kota Bandung</p>
+        </div>
+      </div>
+      <p class="kaki-info"></p>
+    </div>
+  </footer>
+
+  <div class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

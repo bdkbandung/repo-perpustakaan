@@ -1,0 +1,81 @@
+{
+  "contoh": true,
+  "diperbarui": "2026-12-12T06:00:00.000Z",
+  "situs": {
+    "nama_repo": "Repositori Perpustakaan",
+    "nama_instansi": "Balai Diklat Keagamaan Bandung",
+    "alamat": "Jl. Soekarno Hatta No. 716 Kota Bandung",
+    "deskripsi": "Kumpulan laporan aktualisasi, aksi perubahan, dan karya tulis pegawai serta peserta pelatihan di lingkungan Balai Diklat Keagamaan Bandung.",
+    "link_daftar": "",
+    "email_kontak": "",
+    "api_url": "",
+    "google_client_id": ""
+  },
+  "koleksi": [
+    {
+      "id": "CONTOH-2026-0001",
+      "judul": "[Contoh] Penerapan Pengelolaan Sampah Terpilah pada Lingkungan Madrasah",
+      "penulis": ["[Nama Penulis Contoh 1]"],
+      "tahun": 2026,
+      "jenis": "Laporan Aktualisasi",
+      "kategori": "Ekoteologi",
+      "kata_kunci": ["ekoteologi", "lingkungan", "madrasah"],
+      "abstrak": "Data contoh untuk menguji tampilan katalog, pencarian, dan halaman detail. Seluruh entri contoh ini akan terganti otomatis setelah pustakawan menekan menu Repositori > Terbitkan katalog di Google Sheets.",
+      "file": "CONTOH_FILE_ID_01",
+      "sorotan": true,
+      "tgl": "2026-12-10"
+    },
+    {
+      "id": "CONTOH-2026-0002",
+      "judul": "[Contoh] Digitalisasi Pencatatan Layanan Persuratan dan Arsip Kantor",
+      "penulis": ["[Nama Penulis Contoh 2]", "[Nama Penulis Contoh 3]"],
+      "tahun": 2026,
+      "jenis": "Aksi Perubahan",
+      "kategori": "Tata Kelola dan Layanan",
+      "kata_kunci": ["arsip", "layanan", "digitalisasi"],
+      "abstrak": "Data contoh untuk menguji filter jenis, kategori, dan multi-penulis. Ganti dengan data asli melalui Google Sheets.",
+      "file": "CONTOH_FILE_ID_02",
+      "sorotan": true,
+      "tgl": "2026-12-08"
+    },
+    {
+      "id": "CONTOH-2025-0003",
+      "judul": "[Contoh] Penguatan Moderasi Beragama Melalui Dialog Lintas Komunitas",
+      "penulis": ["[Nama Penulis Contoh 4]"],
+      "tahun": 2025,
+      "jenis": "Karya Tulis Ilmiah",
+      "kategori": "Moderasi Beragama",
+      "kata_kunci": ["moderasi beragama", "dialog", "komunitas"],
+      "abstrak": "Data contoh untuk menguji filter tahun dan dokumen terkait di halaman detail.",
+      "file": "CONTOH_FILE_ID_03",
+      "sorotan": true,
+      "tgl": "2025-11-15"
+    },
+    {
+      "id": "CONTOH-2025-0004",
+      "judul": "[Contoh] Modul Pelatihan Pelayanan Publik Ramah Lingkungan untuk ASN",
+      "penulis": ["[Nama Penulis Contoh 5]"],
+      "tahun": 2025,
+      "jenis": "Modul dan Bahan Ajar",
+      "kategori": "Ekoteologi",
+      "kata_kunci": ["ekoteologi", "modul", "pelayanan publik"],
+      "abstrak": "Data contoh kategori Ekoteologi untuk menguji bagian dokumen lain dalam kategori yang sama.",
+      "file": "CONTOH_FILE_ID_04",
+      "sorotan": false,
+      "tgl": "2025-09-20"
+    },
+    {
+      "id": "CONTOH-2024-0005",
+      "judul": "[Contoh] Evaluasi Efektivitas Pelatihan Jarak Jauh Bidang Pendidikan Agama",
+      "penulis": ["[Nama Penulis Contoh 6]"],
+      "tahun": 2024,
+      "jenis": "Laporan Aktualisasi",
+      "kategori": "Pendidikan Agama",
+      "kata_kunci": ["pelatihan", "pendidikan agama", "evaluasi"],
+      "abstrak": "Data contoh tahun 2024 untuk menguji urutan berdasarkan tahun terbit dan judul A sampai Z.",
+      "file": "CONTOH_FILE_ID_05",
+      "sorotan": false,
+      "tgl": "2024-08-12"
+    }
+  ]
+}

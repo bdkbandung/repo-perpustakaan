@@ -1,0 +1,749 @@
+/**
+ * Repositori Perpustakaan BDK Bandung, sisi admin & API (Google Sheets + Apps Script).
+ * Pengunjung katalog publik membaca catalog.json statis (tidak menyentuh script ini).
+ * Script ini berjalan untuk:
+ *   1. Menu "Repositori" di Google Sheets.
+ *   2. Web App API (doPost) bagi halaman Anggota (login Google) & Panel Pengelola di website.
+ */
+
+var SHEET = {
+  KOLEKSI: 'Koleksi',
+  KATEGORI: 'Kategori',
+  ANGGOTA: 'Anggota',
+  PENGELOLA: 'Pengelola',
+  PENGATURAN: 'Pengaturan'
+};
+
+var KOLOM_KOLEKSI = ['id', 'status', 'judul', 'penulis', 'tahun', 'jenis', 'kategori',
+  'kata_kunci', 'abstrak', 'link_file', 'sorotan', 'tgl_input'];
+var KOLOM_ANGGOTA = ['email', 'nama', 'unit', 'status', 'akses_drive', 'tgl_daftar', 'catatan'];
+var KOLOM_PENGELOLA = ['email', 'nama', 'status'];
+
+var PENGATURAN_AWAL = [
+  ['nama_repo', 'Repositori Perpustakaan', 'Judul besar di beranda'],
+  ['nama_instansi', 'Balai Diklat Keagamaan Bandung', 'Tampil di kepala dan kaki halaman'],
+  ['alamat', 'Jl. Soekarno Hatta No. 716 Kota Bandung', 'Alamat kantor di kaki halaman'],
+  ['deskripsi', 'Kumpulan laporan aktualisasi, aksi perubahan, dan karya tulis pegawai serta peserta pelatihan di lingkungan Balai Diklat Keagamaan Bandung.', 'Kalimat pembuka di beranda'],
+  ['link_daftar', '', 'Opsional: link Google Form pendaftaran anggota jika tidak pakai daftar langsung di web'],
+  ['email_kontak', '', 'Email perpustakaan untuk pertanyaan'],
+  ['folder_koleksi_id', '', 'ID folder Drive tempat semua PDF koleksi'],
+  ['sheet_form', '', 'Opsional: nama tab jawaban Google Form anggota, misalnya: Form Responses 1'],
+  ['github_repo', 'bdkbandung/repo-perpustakaan', 'Format: pemilik/nama-repo'],
+  ['github_branch', 'main', ''],
+  ['github_path', 'docs/data/catalog.json', 'Lokasi file katalog di repo'],
+  ['api_url', '', 'URL Web App hasil Deploy > Aplikasi Web (untuk login anggota & panel pengelola)'],
+  ['google_client_id', '', 'OAuth 2.0 Client ID (Web) dari Google Cloud Console untuk Masuk dengan Google']
+];
+
+var KATEGORI_AWAL = [
+  ['Laporan Aktualisasi', 'Pengembangan SDM'],
+  ['Aksi Perubahan', 'Pendidikan Agama'],
+  ['Karya Tulis Ilmiah', 'Moderasi Beragama'],
+  ['Modul dan Bahan Ajar', 'Ekoteologi'],
+  ['', 'Tata Kelola dan Layanan']
+];
+
+function onOpen() {
+  SpreadsheetApp.getUi().createMenu('Repositori')
+    .addItem('Terbitkan katalog ke website', 'terbitkanKatalog')
+    .addItem('Proses anggota (beri/cabut akses)', 'prosesAnggota')
+    .addItem('Periksa izin file koleksi', 'periksaIzinFile')
+    .addSeparator()
+    .addItem('Siapkan sheet (sekali di awal)', 'siapkanSheet')
+    .addItem('Simpan token GitHub', 'simpanTokenGitHub')
+    .addItem('Atur akun pengelola (username & sandi)', 'aturAkunPengelola')
+    .addToUi();
+}
+
+// ---------- Penyiapan ----------
+
+function siapkanSheet() {
+  var ss = SpreadsheetApp.getActive();
+
+  var kat = ambilAtauBuat_(ss, SHEET.KATEGORI, ['jenis', 'kategori']);
+  if (kat.getLastRow() < 2) kat.getRange(2, 1, KATEGORI_AWAL.length, 2).setValues(KATEGORI_AWAL);
+
+  var kol = ambilAtauBuat_(ss, SHEET.KOLEKSI, KOLOM_KOLEKSI);
+  var n = kol.getMaxRows() - 1;
+  var c = function (nama) { return kol.getRange(2, KOLOM_KOLEKSI.indexOf(nama) + 1, n, 1); };
+  c('status').setDataValidation(daftar_(['Draft', 'Terbit']));
+  c('jenis').setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireValueInRange(kat.getRange('A2:A'), true).build());
+  c('kategori').setDataValidation(SpreadsheetApp.newDataValidation()
+    .requireValueInRange(kat.getRange('B2:B'), true).build());
+  c('sorotan').insertCheckboxes();
+  c('abstrak').setWrap(true);
+
+  var ang = ambilAtauBuat_(ss, SHEET.ANGGOTA, KOLOM_ANGGOTA);
+  ang.getRange(2, 4, ang.getMaxRows() - 1, 1)
+    .setDataValidation(daftar_(['Menunggu', 'Aktif', 'Nonaktif', 'Ditolak']));
+
+  var pgl = ambilAtauBuat_(ss, SHEET.PENGELOLA, KOLOM_PENGELOLA);
+  pgl.getRange(2, 3, pgl.getMaxRows() - 1, 1)
+    .setDataValidation(daftar_(['Aktif', 'Nonaktif']));
+
+  var pg = ambilAtauBuat_(ss, SHEET.PENGATURAN, ['kunci', 'nilai', 'keterangan']);
+  if (pg.getLastRow() < 2) {
+    pg.getRange(2, 1, PENGATURAN_AWAL.length, 3).setValues(PENGATURAN_AWAL);
+  } else {
+    var ada = {};
+    pg.getDataRange().getValues().slice(1).forEach(function (r) { if (r[0]) ada[String(r[0]).trim()] = true; });
+    var tambah = PENGATURAN_AWAL.filter(function (r) { return !ada[r[0]]; });
+    if (tambah.length) pg.getRange(pg.getLastRow() + 1, 1, tambah.length, 3).setValues(tambah);
+  }
+
+  SpreadsheetApp.getUi().alert('Sheet siap. Lengkapi tab Pengaturan, tambah email admin di tab Pengelola, lalu simpan token GitHub.');
+}
+
+function simpanTokenGitHub() {
+  var ui = SpreadsheetApp.getUi();
+  var r = ui.prompt('Token GitHub', 'Tempel fine-grained token dengan izin Contents: Read and write untuk repo website.', ui.ButtonSet.OK_CANCEL);
+  if (r.getSelectedButton() !== ui.Button.OK || !r.getResponseText().trim()) return;
+  PropertiesService.getScriptProperties().setProperty('GITHUB_TOKEN', r.getResponseText().trim());
+  ui.alert('Token tersimpan. Token tidak terlihat oleh pengguna lain di Sheets ini.');
+}
+
+function aturAkunPengelola() {
+  var ui = SpreadsheetApp.getUi();
+  var u = ui.prompt('Username pengelola', 'Masukkan username untuk masuk Panel Pengelola di website (minimal 4 huruf):', ui.ButtonSet.OK_CANCEL);
+  if (u.getSelectedButton() !== ui.Button.OK) return;
+  var user = u.getResponseText().trim().toLowerCase();
+  if (user.length < 4) { ui.alert('Username minimal 4 karakter.'); return; }
+
+  var p = ui.prompt('Kata sandi pengelola', 'Masukkan kata sandi baru (minimal 8 karakter):', ui.ButtonSet.OK_CANCEL);
+  if (p.getSelectedButton() !== ui.Button.OK) return;
+  var sandi = p.getResponseText();
+  if (sandi.length < 8) { ui.alert('Kata sandi minimal 8 karakter.'); return; }
+
+  var salt = Utilities.getUuid();
+  var hash = buatHashSandi_(salt, sandi);
+  var props = PropertiesService.getScriptProperties();
+  props.setProperties({
+    ADMIN_USER: user,
+    ADMIN_SALT: salt,
+    ADMIN_HASH: hash,
+    SESSION_SECRET: props.getProperty('SESSION_SECRET') || (Utilities.getUuid() + Utilities.getUuid())
+  });
+  ui.alert('Akun pengelola tersimpan aman sebagai hash di Script Properties.');
+}
+
+// ---------- Web App API (Anggota & Pengelola) ----------
+
+function doGet() {
+  return responJson_({ ok: true, layanan: 'Repositori Perpustakaan BDK Bandung' });
+}
+
+function doPost(e) {
+  try {
+    var req = JSON.parse((e && e.postData && e.postData.contents) || '{}');
+    var aksi = String(req.aksi || '');
+    var cfg = bacaPengaturan_();
+
+    if (aksi === 'status_anggota') return responJson_(apiStatusAnggota_(req, cfg));
+    if (aksi === 'daftar_anggota') return responJson_(apiDaftarAnggota_(req, cfg));
+    if (aksi === 'masuk_pengelola') return responJson_(apiMasukPengelola_(req, cfg));
+
+    // Aksi di bawah ini khusus pengelola terautentikasi
+    var admin = wajibPengelola_(req, cfg);
+    if (aksi === 'ringkasan_pengelola') return responJson_(apiRingkasanPengelola_(admin, cfg));
+    if (aksi === 'ubah_status_anggota') return responJson_(apiUbahStatusAnggota_(req, cfg));
+    if (aksi === 'simpan_koleksi') return responJson_(apiSimpanKoleksi_(req));
+    if (aksi === 'hapus_koleksi') return responJson_(apiHapusKoleksi_(req));
+    if (aksi === 'terbitkan_katalog') return responJson_(apiTerbitkanKatalog_(cfg));
+    if (aksi === 'periksa_izin') return responJson_({ ok: true, masalah: periksaIzinFileData_() });
+
+    return responJson_({ ok: false, pesan: 'Aksi tidak dikenali.' });
+  } catch (err) {
+    return responJson_({ ok: false, pesan: err && err.message ? err.message : 'Terjadi kesalahan di server.' });
+  }
+}
+
+function responJson_(obj) {
+  return ContentService.createTextOutput(JSON.stringify(obj))
+    .setMimeType(ContentService.MimeType.JSON);
+}
+
+// --- API Anggota ---
+
+function apiStatusAnggota_(req, cfg) {
+  var g = verifikasiGoogle_(req.id_token, cfg);
+  var sh = SpreadsheetApp.getActive().getSheetByName(SHEET.ANGGOTA);
+  var baris = cariAnggota_(sh, g.email);
+  return {
+    ok: true,
+    anggota: {
+      email: g.email,
+      nama: (baris && baris.data[1]) || g.nama,
+      unit: (baris && baris.data[2]) || '',
+      terdaftar: !!baris,
+      status: baris ? String(baris.data[3] || 'Menunggu') : 'Belum terdaftar',
+      akses_drive: baris ? String(baris.data[4] || '') === 'Ya' : false,
+      adalah_pengelola: cekEmailPengelola_(g.email)
+    }
+  };
+}
+
+function apiDaftarAnggota_(req, cfg) {
+  var g = verifikasiGoogle_(req.id_token, cfg);
+  var nama = String(req.nama || g.nama || '').trim().slice(0, 120);
+  var unit = String(req.unit || '').trim().slice(0, 160);
+  if (!nama || !unit) throw new Error('Nama lengkap dan unit kerja wajib diisi.');
+
+  var sh = SpreadsheetApp.getActive().getSheetByName(SHEET.ANGGOTA);
+  var ada = cariAnggota_(sh, g.email);
+  if (ada) {
+    var st = String(ada.data[3] || '');
+    if (st === 'Aktif') throw new Error('Akun ini sudah berstatus Aktif.');
+    if (st === 'Nonaktif') throw new Error('Akun ini dinonaktifkan. Hubungi pustakawan untuk mengaktifkan kembali.');
+    sh.getRange(ada.baris, 2, 1, 3).setValues([[nama, unit, 'Menunggu']]);
+  } else {
+    sh.appendRow([g.email, nama, unit, 'Menunggu', '', new Date(), 'Daftar lewat web']);
+  }
+  return apiStatusAnggota_(req, cfg);
+}
+
+// --- API Pengelola ---
+
+function apiMasukPengelola_(req, cfg) {
+  if (req.id_token) {
+    var g = verifikasiGoogle_(req.id_token, cfg);
+    if (!cekEmailPengelola_(g.email)) {
+      throw new Error('Akun Google ' + g.email + ' belum terdaftar sebagai pengelola aktif.');
+    }
+    var token = buatTokenSesi_({ sub: g.email, nama: g.nama, cara: 'google' }, ambilSecretSesi_());
+    return { ok: true, admin_token: token, nama: g.nama, email: g.email };
+  }
+
+  var user = String(req.username || '').trim().toLowerCase();
+  var sandi = String(req.password || '');
+  var props = PropertiesService.getScriptProperties();
+  var simpanUser = props.getProperty('ADMIN_USER');
+  var salt = props.getProperty('ADMIN_SALT');
+  var hash = props.getProperty('ADMIN_HASH');
+  if (!simpanUser || !salt || !hash) {
+    throw new Error('Akun username/sandi pengelola belum diatur. Jalankan menu Repositori > Atur akun pengelola di Sheets.');
+  }
+  if (user !== simpanUser || !samaTetap_(buatHashSandi_(salt, sandi), hash)) {
+    throw new Error('Username atau kata sandi salah.');
+  }
+  var sesi = buatTokenSesi_({ sub: user, nama: 'Pengelola (' + user + ')', cara: 'sandi' }, ambilSecretSesi_());
+  return { ok: true, admin_token: sesi, nama: 'Pengelola (' + user + ')', email: user };
+}
+
+function apiRingkasanPengelola_(admin, cfg) {
+  var ss = SpreadsheetApp.getActive();
+  var shKol = ss.getSheetByName(SHEET.KOLEKSI);
+  var rawKol = shKol.getDataRange().getValues();
+  var idx = indeksKolom_(rawKol.shift(), KOLOM_KOLEKSI);
+  var koleksi = rawKol.filter(function (r) { return String(r[idx.judul] || '').trim(); }).map(function (r) {
+    return {
+      id: String(r[idx.id] || ''),
+      status: String(r[idx.status] || 'Draft'),
+      judul: String(r[idx.judul] || '').trim(),
+      penulis: String(r[idx.penulis] || '').trim(),
+      tahun: r[idx.tahun] ? Number(r[idx.tahun]) : '',
+      jenis: String(r[idx.jenis] || '').trim(),
+      kategori: String(r[idx.kategori] || '').trim(),
+      kata_kunci: String(r[idx.kata_kunci] || '').trim(),
+      abstrak: String(r[idx.abstrak] || '').trim(),
+      link_file: String(r[idx.link_file] || '').trim(),
+      sorotan: r[idx.sorotan] === true,
+      tgl: r[idx.tgl_input] instanceof Date ? r[idx.tgl_input].toISOString().slice(0, 10) : String(r[idx.tgl_input] || '')
+    };
+  });
+
+  var shAng = ss.getSheetByName(SHEET.ANGGOTA);
+  var rawAng = shAng.getDataRange().getValues().slice(1);
+  var anggota = rawAng.filter(function (r) { return String(r[0] || '').trim(); }).map(function (r) {
+    return {
+      email: String(r[0]).trim().toLowerCase(),
+      nama: String(r[1] || '').trim(),
+      unit: String(r[2] || '').trim(),
+      status: String(r[3] || 'Menunggu').trim(),
+      akses_drive: String(r[4] || '').trim(),
+      tgl_daftar: r[5] instanceof Date ? r[5].toISOString().slice(0, 10) : String(r[5] || ''),
+      catatan: String(r[6] || '').trim()
+    };
+  });
+
+  var shKat = ss.getSheetByName(SHEET.KATEGORI);
+  var rawKat = shKat ? shKat.getDataRange().getValues().slice(1) : [];
+  var jenisOpsi = rawKat.map(function (r) { return String(r[0] || '').trim(); }).filter(String);
+  var kategoriOpsi = rawKat.map(function (r) { return String(r[1] || '').trim(); }).filter(String);
+
+  return {
+    ok: true,
+    admin: { nama: admin.nama, email: admin.sub },
+    koleksi: koleksi,
+    anggota: anggota,
+    opsi: { jenis: jenisOpsi, kategori: kategoriOpsi },
+    pengaturan: {
+      nama_instansi: cfg.nama_instansi || '',
+      alamat: cfg.alamat || '',
+      github_repo: cfg.github_repo || '',
+      folder_siap: !!cfg.folder_koleksi_id,
+      google_siap: !!cfg.google_client_id
+    }
+  };
+}
+
+function apiUbahStatusAnggota_(req, cfg) {
+  var email = String(req.email || '').trim().toLowerCase();
+  var status = String(req.status || '').trim();
+  if (['Menunggu', 'Aktif', 'Nonaktif', 'Ditolak'].indexOf(status) < 0) throw new Error('Status anggota tidak valid.');
+
+  var sh = SpreadsheetApp.getActive().getSheetByName(SHEET.ANGGOTA);
+  var ada = cariAnggota_(sh, email);
+  if (!ada) throw new Error('Anggota tidak ditemukan: ' + email);
+
+  sh.getRange(ada.baris, 4).setValue(status);
+  var hasilDrive = { akses: String(ada.data[4] || ''), catatan: '' };
+  if (cfg.folder_koleksi_id) {
+    var ingin = status === 'Aktif';
+    var punya = String(ada.data[4] || '').trim() === 'Ya';
+    if (ingin !== punya) {
+      hasilDrive = sinkronIzinSatuAnggota_(email, ingin, cfg.folder_koleksi_id);
+      sh.getRange(ada.baris, 5, 1, 3).setValues([[hasilDrive.akses, ada.data[5] || new Date(), hasilDrive.catatan]]);
+    }
+  }
+  return { ok: true, email: email, status: status, akses_drive: hasilDrive.akses, catatan: hasilDrive.catatan };
+}
+
+function apiSimpanKoleksi_(req) {
+  var d = validasiKoleksiInput_(req.dokumen || {});
+  var sh = SpreadsheetApp.getActive().getSheetByName(SHEET.KOLEKSI);
+  var data = sh.getDataRange().getValues();
+  var head = data.shift();
+  var idx = indeksKolom_(head, KOLOM_KOLEKSI);
+
+  var barisEdit = -1;
+  var ids = data.map(function (r, i) {
+    var cur = String(r[idx.id] || '');
+    if (d.id && cur === d.id) barisEdit = i + 2;
+    return cur;
+  });
+
+  var id = d.id || idBaru_(ids, d.tahun);
+  var tgl = (barisEdit > 0 && data[barisEdit - 2][idx.tgl_input]) || new Date();
+  var baris = new Array(head.length).fill('');
+  baris[idx.id] = id;
+  baris[idx.status] = d.status;
+  baris[idx.judul] = d.judul;
+  baris[idx.penulis] = d.penulis;
+  baris[idx.tahun] = d.tahun;
+  baris[idx.jenis] = d.jenis;
+  baris[idx.kategori] = d.kategori;
+  baris[idx.kata_kunci] = d.kata_kunci;
+  baris[idx.abstrak] = d.abstrak;
+  baris[idx.link_file] = d.link_file;
+  baris[idx.sorotan] = d.sorotan;
+  baris[idx.tgl_input] = tgl;
+
+  if (barisEdit > 0) sh.getRange(barisEdit, 1, 1, head.length).setValues([baris]);
+  else sh.appendRow(baris);
+
+  return { ok: true, id: id, baru: barisEdit < 0 };
+}
+
+function apiHapusKoleksi_(req) {
+  var id = String(req.id || '').trim();
+  if (!id) throw new Error('Kode dokumen wajib diisi.');
+  var sh = SpreadsheetApp.getActive().getSheetByName(SHEET.KOLEKSI);
+  var data = sh.getDataRange().getValues();
+  var idx = indeksKolom_(data.shift(), KOLOM_KOLEKSI);
+  for (var i = 0; i < data.length; i++) {
+    if (String(data[i][idx.id] || '') === id) {
+      sh.deleteRow(i + 2);
+      return { ok: true, id: id };
+    }
+  }
+  throw new Error('Dokumen tidak ditemukan: ' + id);
+}
+
+function apiTerbitkanKatalog_(cfg) {
+  var hasil = bangunDanKirimKatalog_(cfg);
+  return {
+    ok: true,
+    jumlah: hasil.katalog.koleksi.length,
+    dilewati: hasil.dilewati,
+    pesan: hasil.katalog.koleksi.length + ' dokumen diterbitkan ke GitHub. Website terbarui dalam 1 sampai 2 menit.'
+  };
+}
+
+// ---------- Terbitkan katalog (dipakai menu Sheets & API Pengelola) ----------
+
+function terbitkanKatalog() {
+  var ui = SpreadsheetApp.getUi();
+  var hasil = bangunDanKirimKatalog_(bacaPengaturan_());
+  var pesan = hasil.katalog.koleksi.length + ' dokumen diterbitkan. Website diperbarui dalam 1 sampai 2 menit.';
+  if (hasil.dilewati.length) pesan += '\n\nDilewati karena belum lengkap:\n' + hasil.dilewati.join('\n');
+  ui.alert(pesan);
+}
+
+function bangunDanKirimKatalog_(cfg) {
+  var sh = SpreadsheetApp.getActive().getSheetByName(SHEET.KOLEKSI);
+  var data = sh.getDataRange().getValues();
+  var head = data.shift();
+  var idx = indeksKolom_(head, KOLOM_KOLEKSI);
+
+  var ids = data.map(function (r) { return String(r[idx.id] || ''); });
+  var berubah = false;
+  data.forEach(function (r, i) {
+    if (!String(r[idx.judul]).trim()) return;
+    if (!r[idx.id]) { r[idx.id] = idBaru_(ids, r[idx.tahun]); ids[i] = r[idx.id]; berubah = true; }
+    if (!r[idx.tgl_input]) { r[idx.tgl_input] = new Date(); berubah = true; }
+  });
+  if (berubah) sh.getRange(2, 1, data.length, head.length).setValues(data);
+
+  var hasil = susunKatalog_(data, idx, cfg);
+  if (!hasil.katalog.koleksi.length) {
+    throw new Error('Belum ada baris berstatus Terbit yang lengkap. Tidak ada yang diterbitkan.');
+  }
+  kirimKeGitHub_(JSON.stringify(hasil.katalog), cfg);
+  return hasil;
+}
+
+/** Murni (tanpa layanan Google) supaya bisa diuji di luar Apps Script. */
+function susunKatalog_(rows, idx, cfg) {
+  var koleksi = [], dilewati = [];
+  rows.forEach(function (r, i) {
+    if (String(r[idx.status]).trim() !== 'Terbit') return;
+    var baris = 'Baris ' + (i + 2);
+    var file = ambilFileId_(r[idx.link_file]);
+    if (!String(r[idx.judul]).trim()) { dilewati.push(baris + ': judul kosong'); return; }
+    if (!file) { dilewati.push(baris + ': link file tidak dikenali'); return; }
+    koleksi.push({
+      id: String(r[idx.id]),
+      judul: String(r[idx.judul]).trim(),
+      penulis: pisah_(r[idx.penulis]),
+      tahun: Number(r[idx.tahun]) || null,
+      jenis: String(r[idx.jenis]).trim(),
+      kategori: String(r[idx.kategori]).trim(),
+      kata_kunci: pisah_(r[idx.kata_kunci]),
+      abstrak: String(r[idx.abstrak]).trim(),
+      file: file,
+      sorotan: r[idx.sorotan] === true,
+      tgl: r[idx.tgl_input] instanceof Date ? r[idx.tgl_input].toISOString().slice(0, 10) : String(r[idx.tgl_input] || '')
+    });
+  });
+  koleksi.sort(function (a, b) { return b.tgl < a.tgl ? -1 : b.tgl > a.tgl ? 1 : 0; });
+  return {
+    katalog: {
+      diperbarui: new Date().toISOString(),
+      situs: {
+        nama_repo: cfg.nama_repo || 'Repositori Perpustakaan',
+        nama_instansi: cfg.nama_instansi || 'Balai Diklat Keagamaan Bandung',
+        alamat: cfg.alamat || '',
+        deskripsi: cfg.deskripsi || '',
+        link_daftar: cfg.link_daftar || '',
+        email_kontak: cfg.email_kontak || '',
+        api_url: cfg.api_url || '',
+        google_client_id: cfg.google_client_id || ''
+      },
+      koleksi: koleksi
+    },
+    dilewati: dilewati
+  };
+}
+
+function kirimKeGitHub_(json, cfg) {
+  var token = PropertiesService.getScriptProperties().getProperty('GITHUB_TOKEN');
+  if (!token) throw new Error('Token GitHub belum disimpan. Pakai menu Repositori > Simpan token GitHub.');
+  if (!cfg.github_repo) throw new Error('Isi github_repo di tab Pengaturan.');
+  var branch = cfg.github_branch || 'main';
+  var url = 'https://api.github.com/repos/' + cfg.github_repo + '/contents/' + (cfg.github_path || 'docs/data/catalog.json');
+  var headers = { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json' };
+
+  var lama = UrlFetchApp.fetch(url + '?ref=' + encodeURIComponent(branch), { headers: headers, muteHttpExceptions: true });
+  var body = {
+    message: 'Terbitkan katalog ' + Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd HH:mm'),
+    content: Utilities.base64Encode(json, Utilities.Charset.UTF_8),
+    branch: branch
+  };
+  if (lama.getResponseCode() === 200) body.sha = JSON.parse(lama.getContentText()).sha;
+
+  var res = UrlFetchApp.fetch(url, {
+    method: 'put', headers: headers, contentType: 'application/json',
+    payload: JSON.stringify(body), muteHttpExceptions: true
+  });
+  if (res.getResponseCode() >= 300) {
+    throw new Error('GitHub menolak (' + res.getResponseCode() + '). Cek token dan github_repo. Detail: ' + res.getContentText().slice(0, 300));
+  }
+}
+
+// ---------- Anggota & Izin Drive ----------
+
+function prosesAnggota() {
+  var ui = SpreadsheetApp.getUi();
+  var cfg = bacaPengaturan_();
+  if (!cfg.folder_koleksi_id) { ui.alert('Isi folder_koleksi_id di tab Pengaturan dulu.'); return; }
+
+  var ss = SpreadsheetApp.getActive();
+  var sh = ss.getSheetByName(SHEET.ANGGOTA);
+  var masuk = cfg.sheet_form ? imporDariForm_(ss.getSheetByName(cfg.sheet_form), sh) : 0;
+
+  var data = sh.getDataRange().getValues();
+  data.shift();
+  var cacheIzin = null;
+  var diberi = 0, dicabut = 0, gagal = 0;
+
+  data.forEach(function (r, i) {
+    var email = String(r[0]).trim().toLowerCase();
+    if (!email) return;
+    var ingin = String(r[3]).trim() === 'Aktif';
+    var punya = String(r[4]).trim() === 'Ya';
+    if (ingin === punya) return;
+    var baris = sh.getRange(i + 2, 5, 1, 3);
+    if (!ingin && !cacheIzin) {
+      cacheIzin = Drive.Permissions.list(cfg.folder_koleksi_id,
+        { fields: 'permissions(id,emailAddress)', supportsAllDrives: true }).permissions || [];
+    }
+    var res = sinkronIzinSatuAnggota_(email, ingin, cfg.folder_koleksi_id, cacheIzin);
+    if (res.gagal) {
+      gagal++;
+      baris.setValues([[r[4], r[5], res.catatan]]);
+    } else {
+      ingin ? diberi++ : dicabut++;
+      baris.setValues([[res.akses, r[5], '']]);
+    }
+  });
+
+  ui.alert('Selesai.\nPendaftar baru dari Form: ' + masuk + '\nAkses diberikan: ' + diberi +
+    '\nAkses dicabut: ' + dicabut + (gagal ? '\nGagal: ' + gagal + ' (lihat kolom catatan)' : ''));
+}
+
+function sinkronIzinSatuAnggota_(email, beri, folderId, daftarIzin) {
+  try {
+    if (beri) {
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('format email salah');
+      Drive.Permissions.create({ role: 'reader', type: 'user', emailAddress: email },
+        folderId, { sendNotificationEmail: false, supportsAllDrives: true });
+      return { akses: 'Ya', catatan: '', gagal: false };
+    }
+    var izin = daftarIzin || (Drive.Permissions.list(folderId,
+      { fields: 'permissions(id,emailAddress)', supportsAllDrives: true }).permissions || []);
+    var p = izin.filter(function (x) { return String(x.emailAddress || '').toLowerCase() === email; })[0];
+    if (p) Drive.Permissions.remove(folderId, p.id, { supportsAllDrives: true });
+    return { akses: 'Tidak', catatan: '', gagal: false };
+  } catch (e) {
+    return { akses: beri ? 'Tidak' : 'Ya', catatan: 'Gagal: ' + e.message, gagal: true };
+  }
+}
+
+function imporDariForm_(form, anggota) {
+  if (!form || form.getLastRow() < 2) return 0;
+  var data = form.getDataRange().getValues();
+  var head = data.shift().map(function (h) { return String(h).toLowerCase(); });
+  var cari = function (kata) { return head.findIndex(function (h) { return kata.some(function (k) { return h.indexOf(k) > -1; }); }); };
+  var iEmail = cari(['email']), iNama = cari(['nama']), iUnit = cari(['unit', 'instansi', 'satker']);
+  if (iEmail < 0) throw new Error('Kolom email tidak ditemukan di tab ' + form.getName() + '. Aktifkan "Kumpulkan alamat email" di Google Form.');
+
+  var sudah = {};
+  anggota.getDataRange().getValues().slice(1).forEach(function (r) { sudah[String(r[0]).trim().toLowerCase()] = true; });
+  var baru = [];
+  data.forEach(function (r) {
+    var email = String(r[iEmail]).trim().toLowerCase();
+    if (!email || sudah[email]) return;
+    sudah[email] = true;
+    baru.push([email, iNama > -1 ? r[iNama] : '', iUnit > -1 ? r[iUnit] : '', 'Menunggu', '', r[0] || new Date(), '']);
+  });
+  if (baru.length) anggota.getRange(anggota.getLastRow() + 1, 1, baru.length, baru[0].length).setValues(baru);
+  return baru.length;
+}
+
+// ---------- Pemeriksaan izin file ----------
+
+function periksaIzinFile() {
+  var masalah = periksaIzinFileData_();
+  SpreadsheetApp.getUi().alert(masalah.length
+    ? 'Perlu dibenahi (ubah ke "Dibatasi" di Drive):\n' + masalah.join('\n')
+    : 'Semua file koleksi sudah dibatasi untuk anggota.');
+}
+
+function periksaIzinFileData_() {
+  var sh = SpreadsheetApp.getActive().getSheetByName(SHEET.KOLEKSI);
+  var data = sh.getDataRange().getValues();
+  var idx = indeksKolom_(data.shift(), KOLOM_KOLEKSI);
+  var masalah = [];
+  data.forEach(function (r, i) {
+    var id = ambilFileId_(r[idx.link_file]);
+    if (!id) return;
+    try {
+      var akses = DriveApp.getFileById(id).getSharingAccess();
+      if (akses === DriveApp.Access.ANYONE || akses === DriveApp.Access.ANYONE_WITH_LINK) {
+        masalah.push('Baris ' + (i + 2) + ' (' + (r[idx.id] || 'tanpa kode') + '): terbuka untuk siapa saja yang punya link');
+      }
+    } catch (e) {
+      masalah.push('Baris ' + (i + 2) + ' (' + (r[idx.id] || 'tanpa kode') + '): file tidak ditemukan atau tidak bisa diakses');
+    }
+  });
+  return masalah;
+}
+
+// ---------- Keamanan & Autentikasi ----------
+
+function verifikasiGoogle_(idToken, cfg) {
+  if (!idToken) throw new Error('Token Google tidak ditemukan. Silakan masuk ulang.');
+  if (!cfg.google_client_id) throw new Error('google_client_id belum diisi di tab Pengaturan.');
+  var res = UrlFetchApp.fetch('https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken), { muteHttpExceptions: true });
+  if (res.getResponseCode() !== 200) throw new Error('Sesi Google tidak valid atau kedaluwarsa. Silakan masuk ulang.');
+  var d = JSON.parse(res.getContentText());
+  if (d.aud !== cfg.google_client_id) throw new Error('Token Google bukan untuk aplikasi ini.');
+  if (String(d.email_verified) !== 'true' || !d.email) throw new Error('Email Google belum terverifikasi.');
+  if (Number(d.exp) * 1000 < Date.now()) throw new Error('Sesi Google sudah kedaluwarsa.');
+  return { email: String(d.email).trim().toLowerCase(), nama: String(d.name || d.email).trim() };
+}
+
+function wajibPengelola_(req, cfg) {
+  if (req.admin_token) {
+    var klaim = verifikasiTokenSesi_(req.admin_token, ambilSecretSesi_());
+    if (klaim) return klaim;
+  }
+  if (req.id_token) {
+    var g = verifikasiGoogle_(req.id_token, cfg);
+    if (cekEmailPengelola_(g.email)) return { sub: g.email, nama: g.nama, cara: 'google' };
+  }
+  throw new Error('Akses ditolak. Silakan masuk sebagai pengelola.');
+}
+
+function cekEmailPengelola_(email) {
+  var sh = SpreadsheetApp.getActive().getSheetByName(SHEET.PENGELOLA);
+  if (!sh || sh.getLastRow() < 2) return false;
+  var target = String(email || '').trim().toLowerCase();
+  return sh.getDataRange().getValues().slice(1).some(function (r) {
+    return String(r[0] || '').trim().toLowerCase() === target && String(r[2] || '').trim() === 'Aktif';
+  });
+}
+
+function ambilSecretSesi_() {
+  var props = PropertiesService.getScriptProperties();
+  var s = props.getProperty('SESSION_SECRET');
+  if (!s) {
+    s = Utilities.getUuid() + Utilities.getUuid();
+    props.setProperty('SESSION_SECRET', s);
+  }
+  return s;
+}
+
+function buatHashSandi_(salt, sandi) {
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + ':' + sandi, Utilities.Charset.UTF_8);
+  return Utilities.base64EncodeWebSafe(bytes);
+}
+
+function buatTokenSesi_(muatan, secret, durasiDetik) {
+  var isi = {
+    sub: muatan.sub,
+    nama: muatan.nama,
+    cara: muatan.cara || 'sandi',
+    exp: Math.floor(Date.now() / 1000) + (durasiDetik || 8 * 3600)
+  };
+  var enc = Utilities.base64EncodeWebSafe(JSON.stringify(isi));
+  var sig = Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(enc, secret));
+  return enc + '.' + sig;
+}
+
+function verifikasiTokenSesi_(token, secret) {
+  var bagian = String(token || '').split('.');
+  if (bagian.length !== 2) return null;
+  var ulang = Utilities.base64EncodeWebSafe(Utilities.computeHmacSha256Signature(bagian[0], secret));
+  if (!samaTetap_(bagian[1], ulang)) return null;
+  try {
+    var isi = JSON.parse(Utilities.newBlob(Utilities.base64DecodeWebSafe(bagian[0])).getDataAsString());
+    if (!isi || !isi.exp || isi.exp < Math.floor(Date.now() / 1000)) return null;
+    return isi;
+  } catch (e) {
+    return null;
+  }
+}
+
+function samaTetap_(a, b) {
+  a = String(a || ''); b = String(b || '');
+  if (a.length !== b.length) return false;
+  var beda = 0;
+  for (var i = 0; i < a.length; i++) beda |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return beda === 0;
+}
+
+// ---------- Utilitas & Validasi ----------
+
+function validasiKoleksiInput_(d) {
+  var status = String(d.status || 'Draft').trim();
+  if (status !== 'Draft' && status !== 'Terbit') throw new Error('Status dokumen harus Draft atau Terbit.');
+  var judul = String(d.judul || '').trim();
+  if (!judul) throw new Error('Judul dokumen wajib diisi.');
+  var link = String(d.link_file || '').trim();
+  if (status === 'Terbit' && !ambilFileId_(link)) throw new Error('Dokumen berstatus Terbit wajib memiliki tautan atau ID Google Drive yang valid.');
+  var th = d.tahun ? Number(d.tahun) : '';
+  if (th && (th < 1900 || th > 2100)) throw new Error('Tahun terbit tidak masuk akal.');
+  return {
+    id: String(d.id || '').trim(),
+    status: status,
+    judul: judul,
+    penulis: String(d.penulis || '').trim(),
+    tahun: th,
+    jenis: String(d.jenis || '').trim(),
+    kategori: String(d.kategori || '').trim(),
+    kata_kunci: String(d.kata_kunci || '').trim(),
+    abstrak: String(d.abstrak || '').trim(),
+    link_file: link,
+    sorotan: d.sorotan === true
+  };
+}
+
+function cariAnggota_(sh, email) {
+  if (!sh || sh.getLastRow() < 2) return null;
+  var rows = sh.getDataRange().getValues();
+  for (var i = 1; i < rows.length; i++) {
+    if (String(rows[i][0] || '').trim().toLowerCase() === email) return { baris: i + 1, data: rows[i] };
+  }
+  return null;
+}
+
+function ambilFileId_(teks) {
+  var s = String(teks || '').trim();
+  var m = s.match(/\/d\/([-\w]{20,})/) || s.match(/[?&]id=([-\w]{20,})/) || s.match(/^([-\w]{20,})$/);
+  return m ? m[1] : '';
+}
+
+function idBaru_(idAda, tahun) {
+  var th = Number(tahun) || new Date().getFullYear();
+  var maks = idAda.reduce(function (m, id) {
+    var x = String(id).match(/^REP-\d{4}-(\d+)$/);
+    return x ? Math.max(m, Number(x[1])) : m;
+  }, 0);
+  return 'REP-' + th + '-' + ('000' + (maks + 1)).slice(-4);
+}
+
+function pisah_(teks) {
+  return String(teks || '').split(/[;\n]/).map(function (s) { return s.trim(); }).filter(String);
+}
+
+function indeksKolom_(head, wajib) {
+  var idx = {};
+  wajib.forEach(function (k) {
+    idx[k] = head.indexOf(k);
+    if (idx[k] < 0) throw new Error('Kolom "' + k + '" tidak ada. Jalankan menu Siapkan sheet.');
+  });
+  return idx;
+}
+
+function bacaPengaturan_() {
+  var cfg = {};
+  var sh = SpreadsheetApp.getActive().getSheetByName(SHEET.PENGATURAN);
+  if (!sh) throw new Error('Tab Pengaturan belum ada. Jalankan menu Siapkan sheet.');
+  sh.getDataRange().getValues().slice(1).forEach(function (r) { if (r[0]) cfg[String(r[0]).trim()] = String(r[1]).trim(); });
+  return cfg;
+}
+
+function ambilAtauBuat_(ss, nama, header) {
+  var sh = ss.getSheetByName(nama) || ss.insertSheet(nama);
+  if (sh.getLastRow() === 0) {
+    sh.getRange(1, 1, 1, header.length).setValues([header]).setFontWeight('bold');
+    sh.setFrozenRows(1);
+  }
+  return sh;
+}
+
+function daftar_(nilai) {
+  return SpreadsheetApp.newDataValidation().requireValueInList(nilai, true).build();
+}
