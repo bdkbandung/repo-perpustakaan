@@ -38,6 +38,7 @@ const gas = {
     computeDigest: (alg, text) => [...crypto.createHash(alg).update(text, 'utf8').digest()],
     computeHmacSha256Signature: (text, secret) => [...crypto.createHmac('sha256', secret).update(text, 'utf8').digest()],
     base64EncodeWebSafe: (v) => Buffer.from(typeof v === 'string' ? v : Uint8Array.from(v)).toString('base64url'),
+    base64Decode: (s) => [...Buffer.from(s, 'base64')],
     base64DecodeWebSafe: (s) => Buffer.from(s, 'base64url'),
     newBlob: (buf) => ({ getDataAsString: () => Buffer.from(buf).toString('utf8') }),
   }
@@ -68,11 +69,20 @@ assert.equal(gas.verifikasiTokenSesi_(tok, 'rahasia-lain'), null);
 const tokHabis = gas.buatTokenSesi_({ sub: 'admin', nama: 'Admin' }, 'rahasia-uji', -10);
 assert.equal(gas.verifikasiTokenSesi_(tokHabis, 'rahasia-uji'), null);
 
-// Uji validasi input koleksi
+// Uji validasi input koleksi & setoran PDF
 assert.throws(() => gas.validasiKoleksiInput_({ status: 'Terbit', judul: 'Ada Judul', link_file: 'bukan-id' }));
 assert.throws(() => gas.validasiKoleksiInput_({ status: 'Draft', judul: '' }));
 assert.throws(() => gas.validasiKoleksiInput_({ status: 'Draft', judul: 'Valid', tahun: 1800 }));
 assert.equal(gas.validasiKoleksiInput_({ status: 'Draft', judul: 'Draft Boleh Tanpa File', link_file: '' }).status, 'Draft');
+
+const pdfAsli = Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\n').toString('base64');
+const bukanPdf = Buffer.from('<html>bukan pdf</html>').toString('base64');
+assert.throws(() => gas.validasiSetoranInput_({ judul: 'Uji', jenis: 'Laporan Aktualisasi', pdf_base64: bukanPdf }));
+assert.throws(() => gas.validasiSetoranInput_({ judul: '', jenis: 'Laporan Aktualisasi', pdf_base64: pdfAsli }));
+assert.throws(() => gas.validasiSetoranInput_({ judul: 'Uji', jenis: '', pdf_base64: pdfAsli }));
+const strOk = gas.validasiSetoranInput_({ judul: 'Laporan Uji', jenis: 'Laporan Aktualisasi', nama_file: 'laporan<jahat>', pdf_base64: pdfAsli });
+assert.equal(strOk.nama_file, 'laporanjahat.pdf');
+assert.equal(gas.idSetoranBaru_(['STR-2026-0001', 'STR-2026-0004'], 2026), 'STR-2026-0005');
 
 const idx = gas.indeksKolom_(gas.KOLOM_KOLEKSI, gas.KOLOM_KOLEKSI);
 const hasil = gas.susunKatalog_([

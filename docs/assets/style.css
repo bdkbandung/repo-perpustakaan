@@ -463,6 +463,20 @@ input::placeholder, textarea::placeholder { color: var(--redup); }
 .meta-vertikal dt { font-size: .82rem; color: var(--redup); }
 .meta-vertikal dd { margin: .1rem 0 0; font-weight: 600; overflow-wrap: anywhere; }
 
+.daftar-setoran { list-style: none; padding: 0; margin: 0; display: grid; gap: 1rem; }
+.kartu-setoran {
+  padding: 1.05rem 1.15rem; border: 1px solid var(--garis); border-radius: 10px;
+  background: var(--kertas); display: grid; gap: .65rem;
+}
+.setoran-kepala { display: flex; justify-content: space-between; align-items: flex-start; gap: .75rem 1rem; flex-wrap: wrap; }
+.setoran-kepala p { margin: .2rem 0 0; }
+.setoran-abstrak { margin: 0; font-size: .94rem; color: var(--tinta); }
+.catatan-tolak {
+  margin: 0; padding: .55rem .8rem; border-radius: var(--r); font-size: .9rem; font-weight: 600;
+  background: var(--st-mati-bg); color: var(--st-mati-fg);
+}
+.form-moderasi { display: grid; gap: .65rem; padding-top: .75rem; border-top: 1px solid var(--garis); }
+
 /* ---------- Kaki ---------- */
 .kaki { border-top: 1px solid var(--garis); background: var(--permukaan); }
 .kaki-isi { padding-block: 1.85rem; display: flex; justify-content: space-between; align-items: center; gap: 1.25rem 2rem; flex-wrap: wrap; font-size: .9rem; color: var(--redup); }

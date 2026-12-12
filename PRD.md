@@ -31,22 +31,21 @@ Pengunjung tidak pernah mengakses Google Apps Script secara langsung.
 - **Tab `Koleksi`:** `id`, `status` (`Draft`/`Terbit`), `judul`, `penulis` (pisah `;`), `tahun`, `jenis`, `kategori`, `kata_kunci` (pisah `;`), `abstrak`, `link_file`, `sorotan` (checkbox), `tgl_input`.
 - **Tab `Kategori`:** `jenis`, `kategori` (sumber dropdown tab `Koleksi`).
 - **Tab `Anggota`:** `email`, `nama`, `unit`, `status` (`Menunggu`/`Aktif`/`Nonaktif`/`Ditolak`), `akses_drive`, `tgl_daftar`, `catatan`.
+- **Tab `Setoran`:** `id_setoran`, `tgl_setor`, `email`, `nama_penyetor`, `judul`, `penulis`, `tahun`, `jenis`, `kategori`, `kata_kunci`, `abstrak`, `file_id`, `nama_file`, `status` (`Menunggu`/`Disetujui`/`Ditolak`), `catatan_admin`, `id_koleksi`.
 - **Tab `Pengelola`:** `email`, `nama`, `status` (`Aktif`/`Nonaktif`) untuk daftar akun Google yang diizinkan membuka Panel Pengelola.
-- **Tab `Pengaturan`:** `nama_repo`, `nama_instansi`, `alamat`, `deskripsi`, `link_daftar`, `email_kontak`, `folder_koleksi_id`, `sheet_form`, `github_repo`, `github_branch`, `github_path`, `api_url`, `google_client_id`.
+- **Tab `Pengaturan`:** `nama_repo`, `nama_instansi`, `alamat`, `deskripsi`, `link_daftar`, `email_kontak`, `folder_koleksi_id`, `folder_setoran_id`, `sheet_form`, `github_repo`, `github_branch`, `github_path`, `api_url`, `google_client_id`.
 - **Script Properties (rahasia, tidak terlihat di Sheets):** `GITHUB_TOKEN`, `ADMIN_USER`, `ADMIN_SALT`, `ADMIN_HASH` (SHA-256 salted), dan `SESSION_SECRET` (HMAC untuk token sesi pengelola).
 
 ## 5. Ruang Lingkup v1 dan Rencana Lanjutan
-### Sudah tercakup di v1.1 (Anggota & Pengelola di web)
+### Sudah tercakup di v1.2 (Unggah Mandiri Peserta & Moderasi Pustakawan)
 - Beranda: pencarian utama, sorotan utama & sorotan pilihan, indeks jumlah per jenis, baru diterbitkan, dan blok info keanggotaan.
 - Jelajah: pencarian multi-kata berbobot, filter jenis/kategori/tahun, urutkan (cocok/terbaru/tahun/judul), reset saringan, muat lebih banyak (12 per halaman), URL hash bisa dibagikan.
 - Detail dokumen: metadata, abstrak, tautan kata kunci, pratinjau PDF Drive on-demand, simpan ke daftar baca (markah), salin sitasi APA, salin tautan, dokumen terkait dalam kategori sama.
-- Halaman Anggota (`#/anggota`): masuk dengan Google (GIS), cek status keanggotaan langsung, daftar keanggotaan dari web tanpa pindah ke Form, daftar bacaan tersimpan (markah), dan panduan kendala Drive.
-- Panel Pengelola (`#/pengelola`): masuk dengan akun Google terdaftar (tab `Pengelola`) atau username & kata sandi (diverifikasi di Apps Script), kelola anggota (aktifkan + beri akses Drive / cabut akses), tambah/edit/hapus koleksi, audit izin file Drive, dan terbitkan `catalog.json` ke GitHub langsung dari web.
+- Halaman Anggota (`#/anggota`): masuk dengan Google (GIS), cek status keanggotaan langsung, daftar keanggotaan dari web, **unggah dokumen PDF mandiri (maks 12 MB, khusus anggota `Aktif`)**, pantau riwayat status setoran (termasuk catatan revisi jika ditolak), daftar bacaan tersimpan (markah), dan panduan kendala Drive.
+- Panel Pengelola (`#/pengelola`): masuk dengan akun Google terdaftar (tab `Pengelola`) atau username & kata sandi (diverifikasi di Apps Script), kelola anggota (aktifkan + beri akses Drive / cabut akses), **moderasi setoran peserta (pratinjau PDF di folder karantina `Setoran Masuk`, klik Setujui untuk memindahkan ke `Koleksi PDF` & menambah ke tab `Koleksi`, atau Tolak dengan catatan revisi sambil membuang file ke Trash)**, tambah/edit/hapus koleksi, audit izin file Drive, dan terbitkan `catalog.json` ke GitHub langsung dari web.
 - Tema terang dan gelap (**Kabut Priangan & Basal Gelap**) dengan aksen glassmorphism terukur (2 elemen fokus), tersimpan di `localStorage`.
-- Mode contoh lokal yang jujur (`contoh: true`) agar seluruh alur anggota dan pengelola dapat dicoba di browser sebelum Apps Script dideploy.
 
-### Di luar v1 (siap ditambah setelah diskusi dengan pihak perpustakaan)
-- Setor karya mandiri lewat Google Form (tab `Setoran` untuk moderasi pustakawan).
+### Di luar v1.2 (siap ditambah bila dibutuhkan)
 - Dokumen publik vs khusus anggota secara terpisah (folder publik + folder anggota) jika sebagian koleksi boleh diunduh bebas.
 - Opsi cuplikan 10 halaman pertama untuk pengunjung non-anggota (`link_preview`).
 - Pencatatan statistik unduhan/pembaca per dokumen (memerlukan backend ringan seperti Cloudflare Workers atau Supabase jika suatu saat dibutuhkan).

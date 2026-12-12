@@ -84,6 +84,12 @@ Logo Kementerian Agama sudah terpasang di `docs/assets/logo-kemenag.png`. Jika s
 2. Ubah status pendaftar yang disetujui menjadi **Aktif**, atau ubah anggota lama menjadi **Nonaktif** jika aksesnya mau dicabut.
 3. Klik **Repositori > Proses anggota (beri/cabut akses)** sekali lagi. Script akan memberi atau mencabut izin baca pada folder Drive secara otomatis.
 
+### Menyetujui setoran karya peserta
+1. Peserta yang status anggotanya sudah **Aktif** dapat mengunggah file PDF (maks 12 MB) langsung di halaman **Anggota**.
+2. File sementara masuk ke folder karantina `Setoran Masuk` (hanya bisa dilihat pustakawan).
+3. Di **Panel Pengelola > tab Setoran**, pustakawan bisa memeriksa pratinjau PDF lalu klik **Setujui ke Koleksi** (file otomatis dipindahkan ke `Koleksi PDF` dan masuk tab `Koleksi` berstatus `Terbit`) atau **Tolak** dengan catatan revisi (file sementara dibuang ke Trash Drive).
+4. Setelah menyetujui satu atau beberapa karya, klik **Terbitkan katalog ke website** agar langsung tampil di katalog publik.
+
 ### Pemeriksaan izin berkala
 Klik **Repositori > Periksa izin file koleksi** untuk memastikan tidak ada PDF yang tanpa sengaja dibagikan ke publik.
 

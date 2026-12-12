@@ -326,6 +326,7 @@ if (typeof document !== 'undefined') {
     if (r.halaman === 'jelajah') isiHasil();
     if (r.halaman === 'anggota' || r.halaman === 'tentang' || r.halaman === 'pengelola') {
       P.pasangGis(K, tampilkan, toast);
+      if (r.halaman === 'anggota' || r.halaman === 'tentang') P.muatSetoranAnggota(K, tampilkan);
       if (r.halaman === 'pengelola') P.muatRingkasanAdmin(K, tampilkan, toast);
     }
     if (!pertama) { window.scrollTo(0, 0); main.focus({ preventScroll: true }); }

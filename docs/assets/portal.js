@@ -1,14 +1,19 @@
 'use strict';
 
 /**
- * Portal Anggota (Masuk dengan Google + daftar baca) & Panel Pengelola (Admin Web).
- * Dipakai oleh app.js. Saat api_url belum diisi pada data contoh, menyediakan
- * mode simulasi lokal yang berlabel jujur agar seluruh alur bisa dicoba di browser.
+ * Portal Anggota (Masuk dengan Google, unggah PDF mandiri, daftar baca)
+ * dan Panel Pengelola (persetujuan anggota, moderasi setoran, kelola koleksi).
  */
 (function (global) {
   const KUNCI_MARKAH = 'repo_markah_v1';
   const KUNCI_ANGGOTA = 'repo_sesi_anggota_v1';
   const KUNCI_ADMIN = 'repo_sesi_admin_v1';
+  const MAKS_PDF_BYTE = 12 * 1024 * 1024;
+
+  const OPSI_BAWAAN = {
+    jenis: ['Laporan Aktualisasi', 'Aksi Perubahan', 'Karya Tulis Ilmiah', 'Modul dan Bahan Ajar'],
+    kategori: ['Ekoteologi', 'Moderasi Beragama', 'Pendidikan Agama', 'Pengembangan SDM', 'Tata Kelola dan Layanan']
+  };
 
   const e = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
@@ -58,7 +63,16 @@
     return data;
   }
 
-  // ---------- Data simulasi lokal (hanya saat api_url belum dipasang & catalog.contoh === true) ----------
+  function bacaFileBase64(file) {
+    return new Promise((ok, gagal) => {
+      const r = new FileReader();
+      r.onload = () => ok(String(r.result || '').split(',')[1] || '');
+      r.onerror = () => gagal(new Error('Gagal membaca file PDF dari perangkat.'));
+      r.readAsDataURL(file);
+    });
+  }
+
+  // ---------- Simulasi lokal (hanya saat api_url kosong & catalog.contoh === true) ----------
   let sim = null;
   function pastikanSim(K) {
     if (sim) return sim;
@@ -67,28 +81,43 @@
         { email: 'pendaftar.contoh@gmail.com', nama: '[Contoh Pendaftar 1]', unit: 'Bidang Pelatihan Teknis', status: 'Menunggu', akses_drive: '', tgl_daftar: '2026-12-11', catatan: 'Daftar lewat web' },
         { email: 'anggota.contoh@gmail.com', nama: '[Contoh Anggota Aktif]', unit: 'Subbagian Tata Usaha', status: 'Aktif', akses_drive: 'Ya', tgl_daftar: '2026-12-05', catatan: '' },
       ],
+      setoran: [
+        { id_setoran: 'STR-2026-0001', tgl_setor: '2026-12-12', email: 'anggota.contoh@gmail.com', nama_penyetor: '[Contoh Anggota Aktif]', judul: '[Contoh Setoran] Panduan Hijau Lingkungan Kerja BDK Bandung', penulis: '[Contoh Anggota Aktif]', tahun: 2026, jenis: 'Laporan Aktualisasi', kategori: 'Ekoteologi', kata_kunci: 'ekoteologi; kantor hijau', abstrak: 'Contoh kiriman peserta yang menunggu persetujuan pustakawan.', file_id: '', nama_file: 'contoh-setoran.pdf', status: 'Menunggu', catatan_admin: '', id_koleksi: '' }
+      ],
       koleksi: K.koleksi.map((x) => ({
         id: x.id, status: 'Terbit', judul: x.judul, penulis: x.penulis.join('; '),
         tahun: x.tahun || '', jenis: x.jenis, kategori: x.kategori,
         kata_kunci: x.kata_kunci.join('; '), abstrak: x.abstrak,
         link_file: x.file, sorotan: !!x.sorotan, tgl: x.tgl || ''
       })),
-      opsi: {
-        jenis: ['Laporan Aktualisasi', 'Aksi Perubahan', 'Karya Tulis Ilmiah', 'Modul dan Bahan Ajar'],
-        kategori: ['Ekoteologi', 'Moderasi Beragama', 'Pendidikan Agama', 'Pengembangan SDM', 'Tata Kelola dan Layanan']
-      }
+      opsi: OPSI_BAWAAN
     };
     return sim;
   }
 
   const labelStatus = (st) => {
     const kelas = {
-      Aktif: 'st-aktif', Terbit: 'st-aktif',
+      Aktif: 'st-aktif', Terbit: 'st-aktif', Disetujui: 'st-aktif',
       Menunggu: 'st-tunggu', Draft: 'st-tunggu',
       Nonaktif: 'st-mati', Ditolak: 'st-mati', 'Belum terdaftar': 'st-netral'
     }[st] || 'st-netral';
     return `<span class="lencana ${kelas}">${e(st)}</span>`;
   };
+
+  // ---------- State portal ----------
+  let dataSetoranSaya = null;
+  let sedangMuatSetoran = false;
+  let bukaFormUnggah = false;
+
+  let dataAdmin = null;
+  let sedangMuatAdmin = false;
+  let tabAdmin = 'anggota';
+  let filterAnggota = 'Semua';
+  let filterSetoran = 'Menunggu';
+  let cariKoleksiAdmin = '';
+  let editDok = null;
+  let hasilIzin = null;
+  let konfirmHapus = '';
 
   // ---------- Halaman Anggota (#/anggota) ----------
   function renderAnggota(K, barisFn) {
@@ -96,22 +125,23 @@
     const sesi = ambilSesiAnggota();
     const apiSiap = Boolean(s.api_url && s.google_client_id);
     const bolehSim = Boolean(!apiSiap && K.contoh);
-    const markahIds = ambilMarkah();
-    const markahItem = markahIds.map((id) => K.koleksi.find((x) => x.id === id)).filter(Boolean);
+    const markahItem = ambilMarkah().map((id) => K.koleksi.find((x) => x.id === id)).filter(Boolean);
     document.title = 'Anggota · ' + s.nama_repo;
 
     let blokMasuk = '';
+    let blokUnggah = '';
+
     if (!sesi) {
       blokMasuk = `
         <section class="panel-portal">
           <h2>Masuk sebagai anggota</h2>
-          <p class="sub">Gunakan akun Google untuk mengecek status keanggotaan atau mendaftar langsung tanpa formulir terpisah.</p>
+          <p class="sub">Gunakan akun Google untuk mendaftar, mengecek status aktif, dan mengunggah karya tulis atau laporan.</p>
           ${apiSiap
             ? `<div id="gsi-anggota" class="wadah-gsi"></div><p class="catatan" id="pesan-anggota" aria-live="polite"></p>`
             : `<div class="info-kotak">
                  <p><strong>Masuk dengan Google belum dihubungkan.</strong> ${s.link_daftar
                    ? `Sementara ini pendaftaran dibuka lewat <a href="${e(s.link_daftar)}" target="_blank" rel="noopener">formulir pendaftaran anggota</a>.`
-                   : 'Admin perlu mengisi <code>api_url</code> dan <code>google_client_id</code> di Google Sheets (lihat panduan di README).'}</p>
+                   : 'Admin perlu mengisi <code>api_url</code> dan <code>google_client_id</code> di Google Sheets.'}</p>
                  ${bolehSim ? `<div class="aksi"><button class="tombol utama" type="button" data-portal="sim-anggota">Coba simulasi anggota (mode contoh)</button></div>` : ''}
                </div>`}
         </section>`;
@@ -128,10 +158,13 @@
              <p class="catatan" id="pesan-anggota" aria-live="polite"></p>
            </form>`
         : a.status === 'Menunggu'
-          ? `<div class="info-kotak"><p>Pendaftaran Anda atas nama <strong>${e(a.nama)}</strong> (${e(a.unit)}) sedang menunggu persetujuan pustakawan. Setelah diaktifkan, dokumen lengkap otomatis bisa dibuka lewat akun Google ini.</p></div>`
+          ? `<div class="info-kotak"><p>Pendaftaran Anda atas nama <strong>${e(a.nama)}</strong> (${e(a.unit)}) sedang menunggu persetujuan pustakawan. Setelah diaktifkan, Anda dapat membaca PDF lengkap dan mengunggah karya.</p></div>`
           : a.status === 'Aktif'
-            ? `<div class="info-kotak"><p>Akun Google Anda aktif untuk membaca dokumen PDF lengkap di Google Drive. Pastikan browser masuk menggunakan <strong>${e(a.email)}</strong> saat membuka pratinjau.</p>
-               <div class="aksi"><a class="tombol utama" href="#/jelajah">Jelajahi koleksi</a></div></div>`
+            ? `<div class="info-kotak"><p>Akun Google Anda aktif untuk membaca PDF lengkap di Google Drive dan mengunggah karya ke antrean persetujuan pustakawan.</p>
+               <div class="aksi">
+                 <button class="tombol utama" type="button" data-portal="toggle-unggah">${bukaFormUnggah ? 'Tutup formulir unggah' : 'Unggah karya (PDF)'}</button>
+                 <a class="tombol" href="#/jelajah">Jelajahi koleksi</a>
+               </div></div>`
             : `<div class="info-kotak"><p>Keanggotaan akun ini sedang nonaktif. Hubungi pustakawan ${e(s.nama_instansi || 'Balai Diklat Keagamaan Bandung')} untuk informasi lebih lanjut.</p></div>`;
 
       blokMasuk = `
@@ -151,14 +184,71 @@
           ${a.adalah_pengelola ? `<p class="catatan">Akun ini terdaftar sebagai pengelola. <a href="#/pengelola">Buka Panel Pengelola</a></p>` : ''}
           ${aksiStatus}
         </section>`;
+
+      if (a.status === 'Aktif') {
+        const opsi = (dataSetoranSaya && dataSetoranSaya.opsi) || OPSI_BAWAAN;
+        const daftarSaya = (dataSetoranSaya && dataSetoranSaya.setoran) || [];
+        blokUnggah = `
+          ${bukaFormUnggah ? `<section class="panel-portal blok-kecil">
+            <h2>Unggah karya baru</h2>
+            <p class="sub">Dokumen yang diunggah akan diperiksa pustakawan terlebih dahulu sebelum tampil di katalog. Format PDF maksimal 12 MB.</p>
+            <form class="form-portal" data-portal="unggah-setoran">
+              <div class="grid-form">
+                <div class="medan penuh"><label for="u-judul">Judul dokumen</label>
+                  <input id="u-judul" name="judul" required maxlength="240" placeholder="Judul lengkap laporan atau karya tulis"></div>
+                <div class="medan"><label for="u-penulis">Penulis (pisahkan dengan ; jika lebih dari satu)</label>
+                  <input id="u-penulis" name="penulis" required maxlength="200" value="${e(a.nama || '')}"></div>
+                <div class="medan"><label for="u-tahun">Tahun terbit</label>
+                  <input id="u-tahun" name="tahun" type="number" min="1900" max="2100" required value="${new Date().getFullYear()}"></div>
+                <div class="medan"><label for="u-jenis">Jenis dokumen</label>
+                  <select id="u-jenis" name="jenis" required><option value="">Pilih jenis</option>
+                  ${opsi.jenis.map((o) => `<option>${e(o)}</option>`).join('')}</select></div>
+                <div class="medan"><label for="u-kat">Kategori</label>
+                  <select id="u-kat" name="kategori"><option value="">Pilih kategori</option>
+                  ${opsi.kategori.map((o) => `<option>${e(o)}</option>`).join('')}</select></div>
+                <div class="medan penuh"><label for="u-kunci">Kata kunci (pisahkan dengan ;)</label>
+                  <input id="u-kunci" name="kata_kunci" maxlength="200" placeholder="Contoh: ekoteologi; madrasah; layanan"></div>
+                <div class="medan penuh"><label for="u-abstrak">Abstrak atau ringkasan</label>
+                  <textarea id="u-abstrak" name="abstrak" rows="4" maxlength="3000" placeholder="Ringkasan singkat 1 sampai 2 paragraf"></textarea></div>
+                <div class="medan penuh"><label for="u-file">File PDF (maksimal 12 MB)</label>
+                  <input id="u-file" name="pdf" type="file" accept="application/pdf,.pdf" required></div>
+              </div>
+              <div class="aksi">
+                <button class="tombol utama" type="submit">Kirim untuk persetujuan</button>
+                <button class="tombol" type="button" data-portal="toggle-unggah">Batal</button>
+              </div>
+              <p class="catatan" id="pesan-unggah" aria-live="polite"></p>
+            </form>
+          </section>` : ''}
+          <section class="blok-kecil">
+            <h2>Riwayat unggahan saya (${daftarSaya.length})</h2>
+            ${sedangMuatSetoran && !dataSetoranSaya
+              ? '<p class="catatan" role="status">Memuat riwayat unggahan...</p>'
+              : daftarSaya.length
+                ? `<ol class="daftar-setoran">${daftarSaya.map((x) => `
+                    <li class="kartu-setoran">
+                      <div class="setoran-kepala">
+                        <div>
+                          <strong>${e(x.judul)}</strong>
+                          <p class="catatan">${e(x.id_setoran)} · ${e(x.jenis)} · ${e(x.tahun || 't.t.')} · ${e(x.tgl_setor)}</p>
+                        </div>
+                        ${labelStatus(x.status)}
+                      </div>
+                      ${x.status === 'Disetujui' && x.id_koleksi ? `<p class="catatan">Disetujui sebagai kode <strong>${e(x.id_koleksi)}</strong>. Akan tampil di katalog setelah pustakawan menekan Terbitkan.</p>` : ''}
+                      ${x.status === 'Ditolak' && x.catatan_admin ? `<p class="catatan-tolak">Catatan pustakawan: ${e(x.catatan_admin)}</p>` : ''}
+                    </li>`).join('')}</ol>`
+                : '<div class="kosong"><p>Belum ada karya yang diunggah. Tekan tombol <strong>Unggah karya (PDF)</strong> di atas untuk menyetor laporan atau karya tulis Anda.</p></div>'}
+          </section>`;
+      }
     }
 
     return `
       <div class="wadah blok portal-tata">
         <div class="portal-utama">
           <h1>Anggota perpustakaan</h1>
-          <p class="pembuka">Judul, penulis, dan abstrak terbuka untuk siapa saja. File PDF lengkap khusus anggota terverifikasi ${e(s.nama_instansi || 'Balai Diklat Keagamaan Bandung')}.</p>
+          <p class="pembuka">Judul, penulis, dan abstrak terbuka untuk siapa saja. File PDF lengkap dan fitur unggah karya khusus anggota aktif ${e(s.nama_instansi || 'Balai Diklat Keagamaan Bandung')}.</p>
           ${blokMasuk}
+          ${blokUnggah}
           <section class="blok-kecil">
             <h2>Daftar baca tersimpan (${markahItem.length})</h2>
             ${markahItem.length
@@ -171,16 +261,19 @@
           </section>
         </div>
         <aside class="portal-samping">
-          <h2>Alur keanggotaan</h2>
+          <h2>Alur anggota &amp; setor karya</h2>
           <ol class="langkah">
-            <li>Masuk dengan akun Google yang akan dipakai membaca PDF.</li>
-            <li>Kirim data nama lengkap dan unit kerja.</li>
-            <li>Pustakawan mengaktifkan akun dan akses Google Drive diberikan otomatis.</li>
+            <li>Masuk dengan akun Google dan kirim data pendaftaran.</li>
+            <li>Pustakawan mengaktifkan akun dan memberi akses baca Google Drive.</li>
+            <li>Anggota aktif dapat membaca PDF penuh dan mengunggah karya PDF sendiri (maks 12 MB).</li>
+            <li>Pustakawan memeriksa setoran lalu menyetujui untuk diterbitkan di katalog.</li>
           </ol>
           <h2>Kendala umum</h2>
           <dl class="kendala">
             <dt>Muncul "Anda memerlukan akses"</dt>
             <dd>Akun belum aktif, atau browser sedang masuk ke akun Google lain. Ganti akun di pojok kanan atas Google Drive.</dd>
+            <dt>File PDF terlalu besar (&gt; 12 MB)</dt>
+            <dd>Kompres ukuran PDF terlebih dahulu sebelum diunggah agar cepat dimuat pembaca di jaringan kantor maupun ponsel.</dd>
             <dt>Kotak pratinjau kosong</dt>
             <dd>Sebagian browser memblokir cookie pihak ketiga. Pakai tautan "Buka di Google Drive" di bawah pratinjau.</dd>
           </dl>
@@ -192,14 +285,6 @@
   }
 
   // ---------- Halaman Pengelola (#/pengelola) ----------
-  let dataAdmin = null;
-  let tabAdmin = 'anggota';
-  let filterAnggota = 'Semua';
-  let cariKoleksiAdmin = '';
-  let editDok = null;
-  let hasilIzin = null;
-  let konfirmHapus = '';
-
   function renderPengelola(K) {
     const s = K.situs;
     const sesi = ambilSesiAdmin();
@@ -212,7 +297,7 @@
       return `
         <div class="wadah sempit blok">
           <h1>Panel Pengelola</h1>
-          <p class="pembuka">Kelola persetujuan anggota, akses Google Drive, katalog dokumen, dan penerbitan website ${e(s.nama_instansi || 'Balai Diklat Keagamaan Bandung')}.</p>
+          <p class="pembuka">Kelola persetujuan anggota, moderasi unggahan peserta, katalog dokumen, dan penerbitan website ${e(s.nama_instansi || 'Balai Diklat Keagamaan Bandung')}.</p>
           <section class="panel-portal">
             ${gisSiap ? `<h2>Masuk dengan akun Google pengelola</h2>
               <p class="sub">Khusus email yang terdaftar aktif di tab Pengelola pada Google Sheets.</p>
@@ -240,7 +325,9 @@
       return `<div class="wadah blok"><div class="status-muat" role="status">Memuat data pengelola...</div></div>`;
     }
 
-    const menunggu = dataAdmin.anggota.filter((x) => x.status === 'Menunggu').length;
+    const daftarSetoran = dataAdmin.setoran || [];
+    const menungguAng = dataAdmin.anggota.filter((x) => x.status === 'Menunggu').length;
+    const menungguStr = daftarSetoran.filter((x) => x.status === 'Menunggu').length;
     const totalTerbit = dataAdmin.koleksi.filter((x) => x.status === 'Terbit').length;
     const totalDraft = dataAdmin.koleksi.length - totalTerbit;
 
@@ -274,6 +361,45 @@
                 </tr>`).join('')}</tbody>
             </table></div>`
           : `<div class="kosong"><p>Tidak ada anggota pada status ${e(filterAnggota)}.</p></div>`}`;
+    } else if (tabAdmin === 'setoran') {
+      const daftar = daftarSetoran.filter((x) => filterSetoran === 'Semua' || x.status === filterSetoran);
+      isiTab = `
+        <div class="baris-alat">
+          <div class="medan-inline">
+            <label for="f-st-str">Tampilkan status setoran</label>
+            <select id="f-st-str" data-portal="filter-setoran">
+              ${['Menunggu', 'Semua', 'Disetujui', 'Ditolak'].map((o) =>
+                `<option${filterSetoran === o ? ' selected' : ''}>${o}</option>`).join('')}
+            </select>
+          </div>
+          <p class="catatan">${daftar.length} dari ${daftarSetoran.length} setoran</p>
+        </div>
+        ${daftar.length
+          ? `<ol class="daftar-setoran">${daftar.map((x) => `
+              <li class="kartu-setoran">
+                <div class="setoran-kepala">
+                  <div>
+                    <strong>${e(x.judul)}</strong>
+                    <p class="catatan">${e(x.id_setoran)} · Penyetor: ${e(x.nama_penyetor)} (${e(x.email)}) · ${e(x.tgl_setor)}</p>
+                    <p class="catatan">Penulis: ${e(x.penulis || '-')} · ${e(x.jenis || '-')}${x.kategori ? ' · ' + e(x.kategori) : ''} · ${e(x.tahun || 't.t.')}</p>
+                  </div>
+                  ${labelStatus(x.status)}
+                </div>
+                ${x.abstrak ? `<p class="setoran-abstrak">${e(x.abstrak)}</p>` : ''}
+                ${x.file_id ? `<p class="catatan"><a href="https://drive.google.com/file/d/${encodeURIComponent(x.file_id)}/view" target="_blank" rel="noopener">Periksa PDF di Google Drive (${e(x.nama_file || 'dokumen.pdf')})</a></p>` : ''}
+                ${x.status === 'Menunggu'
+                  ? `<form class="form-moderasi" data-portal="proses-setoran" data-id="${e(x.id_setoran)}">
+                       <div class="medan"><label for="cat-${e(x.id_setoran)}">Catatan (opsional, tampil ke peserta bila ditolak)</label>
+                         <input id="cat-${e(x.id_setoran)}" name="catatan" maxlength="300" placeholder="Contoh: Halaman pengesahan belum lengkap"></div>
+                       <label class="cek-baris"><input type="checkbox" name="sorotan"> Tampilkan di Sorotan pilihan beranda</label>
+                       <div class="aksi">
+                         <button class="tombol utama kecil" type="submit" data-keputusan="Setujui">Setujui ke Koleksi</button>
+                         <button class="tombol kecil" type="submit" data-keputusan="Tolak">Tolak &amp; hapus file</button>
+                       </div>
+                     </form>`
+                  : `<p class="catatan">${x.id_koleksi ? `Masuk koleksi sebagai <strong>${e(x.id_koleksi)}</strong>.` : ''} ${x.catatan_admin ? `Catatan: ${e(x.catatan_admin)}` : ''}</p>`}
+              </li>`).join('')}</ol>`
+          : `<div class="kosong"><p>Tidak ada setoran pada status ${e(filterSetoran)}.</p></div>`}`;
     } else if (tabAdmin === 'koleksi') {
       const q = cariKoleksiAdmin.trim().toLowerCase();
       const daftar = dataAdmin.koleksi.filter((d) => !q ||
@@ -343,7 +469,8 @@
           <div><dt>Instansi</dt><dd>${e(pg.nama_instansi || s.nama_instansi || '-')}</dd></div>
           <div><dt>Alamat</dt><dd>${e(pg.alamat || s.alamat || '-')}</dd></div>
           <div><dt>Repositori GitHub</dt><dd>${e(pg.github_repo || 'Belum diisi di tab Pengaturan')}</dd></div>
-          <div><dt>Folder koleksi Drive</dt><dd>${pg.folder_siap ? 'Terhubung' : 'Belum diisi'}</dd></div>
+          <div><dt>Folder koleksi PDF</dt><dd>${pg.folder_siap ? 'Terhubung' : 'Belum diisi'}</dd></div>
+          <div><dt>Folder karantina setoran</dt><dd>${pg.folder_setoran_siap ? 'Terhubung' : 'Belum diisi (menggunakan folder koleksi)'}</dd></div>
           <div><dt>Masuk dengan Google</dt><dd>${pg.google_siap ? 'Aktif' : 'Belum diisi'}</dd></div>
         </dl>
         <div class="aksi" style="margin-top:1.25rem">
@@ -364,7 +491,7 @@
           <div>
             <p class="detail-jenis">Panel Pengelola</p>
             <h1>${e(sesi.nama)}</h1>
-            <p class="sub">${totalTerbit} terbit · ${totalDraft} draft · ${menunggu} pendaftar menunggu persetujuan</p>
+            <p class="sub">${totalTerbit} terbit · ${totalDraft} draft · ${menungguAng} anggota menunggu · ${menungguStr} setoran menunggu</p>
           </div>
           <div class="aksi">
             <button class="tombol utama" type="button" data-portal="terbitkan">Terbitkan katalog ke website</button>
@@ -373,7 +500,8 @@
         </div>
         <p class="catatan" id="pesan-pengelola" aria-live="polite"></p>
         <div class="tab-bar" role="tablist" aria-label="Menu pengelola">
-          <button type="button" role="tab" aria-selected="${tabAdmin === 'anggota'}" data-portal="tab" data-tab="anggota">Anggota (${dataAdmin.anggota.length}${menunggu ? ', ' + menunggu + ' menunggu' : ''})</button>
+          <button type="button" role="tab" aria-selected="${tabAdmin === 'anggota'}" data-portal="tab" data-tab="anggota">Anggota (${dataAdmin.anggota.length}${menungguAng ? ', ' + menungguAng + ' menunggu' : ''})</button>
+          <button type="button" role="tab" aria-selected="${tabAdmin === 'setoran'}" data-portal="tab" data-tab="setoran">Setoran (${daftarSetoran.length}${menungguStr ? ', ' + menungguStr + ' menunggu' : ''})</button>
           <button type="button" role="tab" aria-selected="${tabAdmin === 'koleksi'}" data-portal="tab" data-tab="koleksi">Koleksi (${dataAdmin.koleksi.length})</button>
           <button type="button" role="tab" aria-selected="${tabAdmin === 'pengaturan'}" data-portal="tab" data-tab="pengaturan">Pengaturan &amp; Izin</button>
         </div>
@@ -381,7 +509,7 @@
       </div>`;
   }
 
-  // ---------- Pengikat peristiwa & tombol Google Sign-In ----------
+  // ---------- Pengikat peristiwa, pemuat data & tombol Google Sign-In ----------
   function pasangGis(K, rerender, toast) {
     const s = K.situs;
     if (!s.api_url || !s.google_client_id) return;
@@ -400,6 +528,7 @@
             try {
               const r = await kirimApi(s.api_url, 'status_anggota', { id_token: resp.credential });
               simpanSesiAnggota({ id_token: resp.credential, anggota: r.anggota, simulasi: false });
+              dataSetoranSaya = null;
               rerender();
             } catch (err) { if (p) p.textContent = err.message; }
           }
@@ -428,7 +557,27 @@
     });
   }
 
-  let sedangMuatAdmin = false;
+  async function muatSetoranAnggota(K, rerender) {
+    const sesi = ambilSesiAnggota();
+    if (!sesi || sesi.anggota.status !== 'Aktif' || dataSetoranSaya || sedangMuatSetoran) return;
+    sedangMuatSetoran = true;
+    if (sesi.simulasi) {
+      const s = pastikanSim(K);
+      dataSetoranSaya = { setoran: s.setoran.filter((x) => x.email === sesi.anggota.email), opsi: s.opsi };
+      sedangMuatSetoran = false;
+      return rerender();
+    }
+    try {
+      dataSetoranSaya = await kirimApi(K.situs.api_url, 'daftar_setoran_saya', { id_token: sesi.id_token });
+      sedangMuatSetoran = false;
+      rerender();
+    } catch {
+      sedangMuatSetoran = false;
+      dataSetoranSaya = { setoran: [], opsi: OPSI_BAWAAN };
+      rerender();
+    }
+  }
+
   async function muatRingkasanAdmin(K, rerender, toast) {
     const sesi = ambilSesiAdmin();
     if (!sesi || dataAdmin || sedangMuatAdmin) return;
@@ -436,8 +585,8 @@
     if (sesi.simulasi) {
       const s = pastikanSim(K);
       dataAdmin = {
-        anggota: s.anggota, koleksi: s.koleksi, opsi: s.opsi,
-        pengaturan: { nama_instansi: K.situs.nama_instansi, alamat: K.situs.alamat, github_repo: '[Contoh: belum dihubungkan]', folder_siap: false, google_siap: false }
+        anggota: s.anggota, setoran: s.setoran, koleksi: s.koleksi, opsi: s.opsi,
+        pengaturan: { nama_instansi: K.situs.nama_instansi, alamat: K.situs.alamat, github_repo: '[Contoh: belum dihubungkan]', folder_siap: false, folder_setoran_siap: false, google_siap: false }
       };
       sedangMuatAdmin = false;
       rerender();
@@ -468,6 +617,10 @@
         toast('Dihapus dari daftar baca');
         return rerender();
       }
+      if (aksi === 'toggle-unggah') {
+        bukaFormUnggah = !bukaFormUnggah;
+        return rerender();
+      }
       if (aksi === 'sim-anggota') {
         const s = pastikanSim(K);
         const ada = s.anggota.find((x) => x.email === 'simulasi@kemenag.go.id');
@@ -477,15 +630,19 @@
             ? { ...ada, terdaftar: true, akses_drive: ada.akses_drive === 'Ya', adalah_pengelola: false }
             : { email: 'simulasi@kemenag.go.id', nama: '[Pengguna Simulasi]', unit: '', terdaftar: false, status: 'Belum terdaftar', akses_drive: false, adalah_pengelola: false }
         });
+        dataSetoranSaya = null;
         return rerender();
       }
       if (aksi === 'keluar-anggota') {
         simpanSesiAnggota(null);
+        dataSetoranSaya = null;
+        bukaFormUnggah = false;
         toast('Berhasil keluar');
         return rerender();
       }
       if (aksi === 'sim-pengelola') {
         simpanSesiAdmin({ simulasi: true, nama: 'Pengelola (Mode Contoh)', email: 'admin.contoh' });
+        dataAdmin = null;
         return muatRingkasanAdmin(K, rerender, toast);
       }
       if (aksi === 'keluar-pengelola') {
@@ -522,7 +679,7 @@
             const target = dataAdmin.anggota.find((x) => x.email === email);
             if (target) { target.status = status; target.akses_drive = status === 'Aktif' ? 'Ya' : 'Tidak'; }
             const sa = ambilSesiAnggota();
-            if (sa && sa.anggota.email === email) { sa.anggota.status = status; sa.anggota.akses_drive = status === 'Aktif'; simpanSesiAnggota(sa); }
+            if (sa && sa.anggota.email === email) { sa.anggota.status = status; sa.anggota.akses_drive = status === 'Aktif'; simpanSesiAnggota(sa); dataSetoranSaya = null; }
           } else {
             const r = await kirimApi(K.situs.api_url, 'ubah_status_anggota', { admin_token: sesi.admin_token, email, status });
             const target = dataAdmin.anggota.find((x) => x.email === email);
@@ -575,10 +732,8 @@
     });
 
     main.addEventListener('change', (ev) => {
-      if (ev.target.dataset.portal === 'filter-anggota') {
-        filterAnggota = ev.target.value;
-        rerender();
-      }
+      if (ev.target.dataset.portal === 'filter-anggota') { filterAnggota = ev.target.value; rerender(); }
+      if (ev.target.dataset.portal === 'filter-setoran') { filterSetoran = ev.target.value; rerender(); }
     });
 
     main.addEventListener('input', (ev) => {
@@ -605,7 +760,7 @@
       if (!aksi) return;
       ev.preventDefault();
       const K = getK();
-      const btn = form.querySelector('[type="submit"]');
+      const btn = ev.submitter || form.querySelector('[type="submit"]');
       const f = Object.fromEntries(new FormData(form));
 
       if (aksi === 'daftar-anggota') {
@@ -628,6 +783,95 @@
           btn.disabled = false;
           const p = document.querySelector('#pesan-anggota');
           if (p) p.textContent = err.message;
+        }
+        return;
+      }
+
+      if (aksi === 'unggah-setoran') {
+        const sesi = ambilSesiAnggota();
+        if (!sesi) return;
+        const pesan = document.querySelector('#pesan-unggah');
+        const file = form.querySelector('[name="pdf"]').files[0];
+        if (!file) { if (pesan) pesan.textContent = 'Pilih file PDF terlebih dahulu.'; return; }
+        if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+          if (pesan) pesan.textContent = 'Hanya file berformat PDF yang diperbolehkan.';
+          return;
+        }
+        if (file.size > MAKS_PDF_BYTE) {
+          if (pesan) pesan.textContent = 'Ukuran file melebihi batas 12 MB. Kompres PDF terlebih dahulu.';
+          return;
+        }
+        btn.disabled = true;
+        btn.textContent = 'Mengunggah PDF...';
+        if (pesan) pesan.textContent = 'Mengirim file ke perpustakaan, mohon tunggu sebentar...';
+        try {
+          if (sesi.simulasi) {
+            const s = pastikanSim(K);
+            const baru = {
+              id_setoran: 'STR-' + (f.tahun || 2026) + '-' + String(s.setoran.length + 1).padStart(4, '0'),
+              tgl_setor: new Date().toISOString().slice(0, 10),
+              email: sesi.anggota.email, nama_penyetor: sesi.anggota.nama,
+              judul: f.judul, penulis: f.penulis, tahun: Number(f.tahun), jenis: f.jenis,
+              kategori: f.kategori, kata_kunci: f.kata_kunci, abstrak: f.abstrak,
+              file_id: '', nama_file: file.name, status: 'Menunggu', catatan_admin: '', id_koleksi: ''
+            };
+            s.setoran.unshift(baru);
+            dataSetoranSaya = { setoran: s.setoran.filter((x) => x.email === sesi.anggota.email), opsi: s.opsi };
+          } else {
+            const pdf_base64 = await bacaFileBase64(file);
+            const r = await kirimApi(K.situs.api_url, 'unggah_setoran', {
+              id_token: sesi.id_token, judul: f.judul, penulis: f.penulis, tahun: Number(f.tahun),
+              jenis: f.jenis, kategori: f.kategori, kata_kunci: f.kata_kunci, abstrak: f.abstrak,
+              nama_file: file.name, pdf_base64
+            });
+            dataSetoranSaya = { setoran: r.setoran, opsi: r.opsi };
+          }
+          bukaFormUnggah = false;
+          toast('Karya berhasil dikirim dan menunggu persetujuan pustakawan');
+          rerender();
+        } catch (err) {
+          btn.disabled = false;
+          btn.textContent = 'Kirim untuk persetujuan';
+          if (pesan) pesan.textContent = err.message;
+        }
+        return;
+      }
+
+      if (aksi === 'proses-setoran') {
+        const sesi = ambilSesiAdmin();
+        if (!sesi) return;
+        const id_setoran = form.dataset.id;
+        const keputusan = btn && btn.dataset.keputusan;
+        if (!keputusan) return;
+        const catatan = (f.catatan || '').trim();
+        const sorotan = form.querySelector('[name="sorotan"]').checked;
+        form.querySelectorAll('button').forEach((x) => { x.disabled = true; });
+        try {
+          if (sesi.simulasi) {
+            const target = dataAdmin.setoran.find((x) => x.id_setoran === id_setoran);
+            if (target) {
+              target.status = keputusan === 'Setujui' ? 'Disetujui' : 'Ditolak';
+              target.catatan_admin = catatan || (keputusan === 'Tolak' ? 'Perlu perbaikan dokumen.' : '');
+              if (keputusan === 'Setujui') {
+                const idKol = 'CONTOH-' + (target.tahun || 2026) + '-' + String(dataAdmin.koleksi.length + 1).padStart(4, '0');
+                target.id_koleksi = idKol;
+                dataAdmin.koleksi.unshift({ id: idKol, status: 'Terbit', judul: target.judul, penulis: target.penulis, tahun: target.tahun, jenis: target.jenis, kategori: target.kategori, kata_kunci: target.kata_kunci, abstrak: target.abstrak, link_file: 'CONTOH_FILE_BARU', sorotan, tgl: new Date().toISOString().slice(0, 10) });
+              }
+            }
+            toast(keputusan === 'Setujui' ? 'Setoran disetujui ke Koleksi (mode contoh)' : 'Setoran ditolak (mode contoh)');
+          } else {
+            const r = await kirimApi(K.situs.api_url, 'proses_setoran', {
+              admin_token: sesi.admin_token, id_setoran, keputusan, catatan, sorotan
+            });
+            dataAdmin = await kirimApi(K.situs.api_url, 'ringkasan_pengelola', { admin_token: sesi.admin_token });
+            toast(keputusan === 'Setujui'
+              ? `Disetujui sebagai ${r.id_koleksi}. Klik Terbitkan katalog agar tampil di website.`
+              : `Setoran ${id_setoran} ditolak.`);
+          }
+          rerender();
+        } catch (err) {
+          form.querySelectorAll('button').forEach((x) => { x.disabled = false; });
+          toast(err.message);
         }
         return;
       }
@@ -681,6 +925,6 @@
 
   global.Portal = {
     adaDiMarkah, toggleMarkah, ambilSesiAnggota, ambilSesiAdmin,
-    renderAnggota, renderPengelola, pasangGis, muatRingkasanAdmin, tanganiAksi
+    renderAnggota, renderPengelola, pasangGis, muatSetoranAnggota, muatRingkasanAdmin, tanganiAksi
   };
 })(typeof window !== 'undefined' ? window : globalThis);

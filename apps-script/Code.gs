@@ -10,6 +10,7 @@ var SHEET = {
   KOLEKSI: 'Koleksi',
   KATEGORI: 'Kategori',
   ANGGOTA: 'Anggota',
+  SETORAN: 'Setoran',
   PENGELOLA: 'Pengelola',
   PENGATURAN: 'Pengaturan'
 };
@@ -17,7 +18,11 @@ var SHEET = {
 var KOLOM_KOLEKSI = ['id', 'status', 'judul', 'penulis', 'tahun', 'jenis', 'kategori',
   'kata_kunci', 'abstrak', 'link_file', 'sorotan', 'tgl_input'];
 var KOLOM_ANGGOTA = ['email', 'nama', 'unit', 'status', 'akses_drive', 'tgl_daftar', 'catatan'];
+var KOLOM_SETORAN = ['id_setoran', 'tgl_setor', 'email', 'nama_penyetor', 'judul', 'penulis',
+  'tahun', 'jenis', 'kategori', 'kata_kunci', 'abstrak', 'file_id', 'nama_file', 'status', 'catatan_admin', 'id_koleksi'];
 var KOLOM_PENGELOLA = ['email', 'nama', 'status'];
+var MAKS_PDF_BYTE = 12 * 1024 * 1024;
+var MAKS_ANTREAN_ANGGOTA = 5;
 
 var PENGATURAN_AWAL = [
   ['nama_repo', 'Repositori Perpustakaan', 'Judul besar di beranda'],
@@ -27,6 +32,7 @@ var PENGATURAN_AWAL = [
   ['link_daftar', '', 'Opsional: link Google Form pendaftaran anggota jika tidak pakai daftar langsung di web'],
   ['email_kontak', '', 'Email perpustakaan untuk pertanyaan'],
   ['folder_koleksi_id', '', 'ID folder Drive tempat semua PDF koleksi'],
+  ['folder_setoran_id', '', 'ID folder Drive karantina untuk unggahan peserta yang belum disetujui'],
   ['sheet_form', '', 'Opsional: nama tab jawaban Google Form anggota, misalnya: Form Responses 1'],
   ['github_repo', 'bdkbandung/repo-perpustakaan', 'Format: pemilik/nama-repo'],
   ['github_branch', 'main', ''],
@@ -77,6 +83,10 @@ function siapkanSheet() {
   var ang = ambilAtauBuat_(ss, SHEET.ANGGOTA, KOLOM_ANGGOTA);
   ang.getRange(2, 4, ang.getMaxRows() - 1, 1)
     .setDataValidation(daftar_(['Menunggu', 'Aktif', 'Nonaktif', 'Ditolak']));
+
+  var str = ambilAtauBuat_(ss, SHEET.SETORAN, KOLOM_SETORAN);
+  str.getRange(2, KOLOM_SETORAN.indexOf('status') + 1, str.getMaxRows() - 1, 1)
+    .setDataValidation(daftar_(['Menunggu', 'Disetujui', 'Ditolak']));
 
   var pgl = ambilAtauBuat_(ss, SHEET.PENGELOLA, KOLOM_PENGELOLA);
   pgl.getRange(2, 3, pgl.getMaxRows() - 1, 1)
@@ -141,12 +151,15 @@ function doPost(e) {
 
     if (aksi === 'status_anggota') return responJson_(apiStatusAnggota_(req, cfg));
     if (aksi === 'daftar_anggota') return responJson_(apiDaftarAnggota_(req, cfg));
+    if (aksi === 'daftar_setoran_saya') return responJson_(apiDaftarSetoranSaya_(req, cfg));
+    if (aksi === 'unggah_setoran') return responJson_(apiUnggahSetoran_(req, cfg));
     if (aksi === 'masuk_pengelola') return responJson_(apiMasukPengelola_(req, cfg));
 
     // Aksi di bawah ini khusus pengelola terautentikasi
     var admin = wajibPengelola_(req, cfg);
     if (aksi === 'ringkasan_pengelola') return responJson_(apiRingkasanPengelola_(admin, cfg));
     if (aksi === 'ubah_status_anggota') return responJson_(apiUbahStatusAnggota_(req, cfg));
+    if (aksi === 'proses_setoran') return responJson_(apiProsesSetoran_(req, cfg));
     if (aksi === 'simpan_koleksi') return responJson_(apiSimpanKoleksi_(req));
     if (aksi === 'hapus_koleksi') return responJson_(apiHapusKoleksi_(req));
     if (aksi === 'terbitkan_katalog') return responJson_(apiTerbitkanKatalog_(cfg));
@@ -200,6 +213,60 @@ function apiDaftarAnggota_(req, cfg) {
     sh.appendRow([g.email, nama, unit, 'Menunggu', '', new Date(), 'Daftar lewat web']);
   }
   return apiStatusAnggota_(req, cfg);
+}
+
+function apiDaftarSetoranSaya_(req, cfg) {
+  var g = verifikasiGoogle_(req.id_token, cfg);
+  var ss = SpreadsheetApp.getActive();
+  var sh = ss.getSheetByName(SHEET.SETORAN);
+  var daftar = [];
+  if (sh && sh.getLastRow() >= 2) {
+    var raw = sh.getDataRange().getValues();
+    var idx = indeksKolom_(raw.shift(), KOLOM_SETORAN);
+    raw.forEach(function (r) {
+      if (String(r[idx.email] || '').trim().toLowerCase() !== g.email) return;
+      daftar.push(petaBarisSetoran_(r, idx));
+    });
+    daftar.reverse();
+  }
+  return { ok: true, setoran: daftar, opsi: bacaOpsiKategori_(ss) };
+}
+
+function apiUnggahSetoran_(req, cfg) {
+  var g = verifikasiGoogle_(req.id_token, cfg);
+  var ss = SpreadsheetApp.getActive();
+  var ang = cariAnggota_(ss.getSheetByName(SHEET.ANGGOTA), g.email);
+  if (!ang || String(ang.data[3] || '').trim() !== 'Aktif') {
+    throw new Error('Hanya anggota berstatus Aktif yang dapat mengunggah dokumen.');
+  }
+  var folderTargetId = cfg.folder_setoran_id || cfg.folder_koleksi_id;
+  if (!folderTargetId) throw new Error('Folder penyimpanan setoran belum diatur oleh pustakawan.');
+
+  var sh = ambilAtauBuat_(ss, SHEET.SETORAN, KOLOM_SETORAN);
+  var raw = sh.getDataRange().getValues();
+  var idx = indeksKolom_(raw.shift(), KOLOM_SETORAN);
+  var menungguSaya = raw.filter(function (r) {
+    return String(r[idx.email] || '').trim().toLowerCase() === g.email && String(r[idx.status] || '').trim() === 'Menunggu';
+  }).length;
+  if (menungguSaya >= MAKS_ANTREAN_ANGGOTA) {
+    throw new Error('Anda masih memiliki ' + MAKS_ANTREAN_ANGGOTA + ' setoran yang menunggu persetujuan. Tunggu diproses pustakawan.');
+  }
+
+  var d = validasiSetoranInput_(req);
+  var idSetoran = idSetoranBaru_(raw.map(function (r) { return String(r[idx.id_setoran] || ''); }), d.tahun);
+  var blob = Utilities.newBlob(d.bytes, 'application/pdf', idSetoran + ' - ' + d.nama_file);
+  var file = DriveApp.getFolderById(folderTargetId).createFile(blob);
+  try { file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (e) {}
+
+  var namaPenyetor = String(ang.data[1] || g.nama || g.email).trim();
+  sh.appendRow([
+    idSetoran, new Date(), g.email, namaPenyetor, d.judul, d.penulis || namaPenyetor,
+    d.tahun, d.jenis, d.kategori, d.kata_kunci, d.abstrak, file.getId(), d.nama_file,
+    'Menunggu', '', ''
+  ]);
+  var res = apiDaftarSetoranSaya_(req, cfg);
+  res.id_setoran = idSetoran;
+  return res;
 }
 
 // --- API Pengelola ---
@@ -266,25 +333,95 @@ function apiRingkasanPengelola_(admin, cfg) {
     };
   });
 
-  var shKat = ss.getSheetByName(SHEET.KATEGORI);
-  var rawKat = shKat ? shKat.getDataRange().getValues().slice(1) : [];
-  var jenisOpsi = rawKat.map(function (r) { return String(r[0] || '').trim(); }).filter(String);
-  var kategoriOpsi = rawKat.map(function (r) { return String(r[1] || '').trim(); }).filter(String);
+  var shStr = ss.getSheetByName(SHEET.SETORAN);
+  var setoran = [];
+  if (shStr && shStr.getLastRow() >= 2) {
+    var rawStr = shStr.getDataRange().getValues();
+    var idxStr = indeksKolom_(rawStr.shift(), KOLOM_SETORAN);
+    setoran = rawStr.filter(function (r) { return String(r[idxStr.id_setoran] || '').trim(); })
+      .map(function (r) { return petaBarisSetoran_(r, idxStr); }).reverse();
+  }
 
   return {
     ok: true,
     admin: { nama: admin.nama, email: admin.sub },
     koleksi: koleksi,
     anggota: anggota,
-    opsi: { jenis: jenisOpsi, kategori: kategoriOpsi },
+    setoran: setoran,
+    opsi: bacaOpsiKategori_(ss),
     pengaturan: {
       nama_instansi: cfg.nama_instansi || '',
       alamat: cfg.alamat || '',
       github_repo: cfg.github_repo || '',
       folder_siap: !!cfg.folder_koleksi_id,
+      folder_setoran_siap: !!cfg.folder_setoran_id,
       google_siap: !!cfg.google_client_id
     }
   };
+}
+
+function apiProsesSetoran_(req, cfg) {
+  var idSetoran = String(req.id_setoran || '').trim();
+  var keputusan = String(req.keputusan || '').trim();
+  var catatan = String(req.catatan || '').trim().slice(0, 300);
+  if (keputusan !== 'Setujui' && keputusan !== 'Tolak') throw new Error('Keputusan harus Setujui atau Tolak.');
+
+  var ss = SpreadsheetApp.getActive();
+  var shStr = ss.getSheetByName(SHEET.SETORAN);
+  if (!shStr || shStr.getLastRow() < 2) throw new Error('Tab Setoran masih kosong.');
+  var raw = shStr.getDataRange().getValues();
+  var idx = indeksKolom_(raw.shift(), KOLOM_SETORAN);
+
+  var barisNo = -1, baris = null;
+  for (var i = 0; i < raw.length; i++) {
+    if (String(raw[i][idx.id_setoran] || '').trim() === idSetoran) {
+      barisNo = i + 2;
+      baris = raw[i];
+      break;
+    }
+  }
+  if (barisNo < 0) throw new Error('Setoran tidak ditemukan: ' + idSetoran);
+  if (String(baris[idx.status] || '').trim() !== 'Menunggu') {
+    throw new Error('Setoran ' + idSetoran + ' sudah diproses sebelumnya.');
+  }
+
+  var fileId = String(baris[idx.file_id] || '').trim();
+  if (keputusan === 'Tolak') {
+    if (fileId) { try { DriveApp.getFileById(fileId).setTrashed(true); } catch (e) {} }
+    shStr.getRange(barisNo, idx.status + 1, 1, 2).setValues([['Ditolak', catatan || 'Perlu perbaikan dokumen.']]);
+    return { ok: true, id_setoran: idSetoran, status: 'Ditolak', catatan_admin: catatan || 'Perlu perbaikan dokumen.' };
+  }
+
+  if (!cfg.folder_koleksi_id) throw new Error('folder_koleksi_id belum diisi di tab Pengaturan.');
+  var shKol = ss.getSheetByName(SHEET.KOLEKSI);
+  var kolRaw = shKol.getDataRange().getValues();
+  var kolHead = kolRaw.shift();
+  var kolIdx = indeksKolom_(kolHead, KOLOM_KOLEKSI);
+  var idKol = idBaru_(kolRaw.map(function (r) { return String(r[kolIdx.id] || ''); }), baris[idx.tahun]);
+
+  if (fileId) {
+    var file = DriveApp.getFileById(fileId);
+    file.setName(idKol + '.pdf');
+    file.moveTo(DriveApp.getFolderById(cfg.folder_koleksi_id));
+  }
+
+  var baruKol = new Array(kolHead.length).fill('');
+  baruKol[kolIdx.id] = idKol;
+  baruKol[kolIdx.status] = 'Terbit';
+  baruKol[kolIdx.judul] = String(baris[idx.judul] || '').trim();
+  baruKol[kolIdx.penulis] = String(baris[idx.penulis] || '').trim();
+  baruKol[kolIdx.tahun] = baris[idx.tahun] ? Number(baris[idx.tahun]) : '';
+  baruKol[kolIdx.jenis] = String(baris[idx.jenis] || '').trim();
+  baruKol[kolIdx.kategori] = String(baris[idx.kategori] || '').trim();
+  baruKol[kolIdx.kata_kunci] = String(baris[idx.kata_kunci] || '').trim();
+  baruKol[kolIdx.abstrak] = String(baris[idx.abstrak] || '').trim();
+  baruKol[kolIdx.link_file] = fileId ? 'https://drive.google.com/file/d/' + fileId + '/view' : '';
+  baruKol[kolIdx.sorotan] = req.sorotan === true;
+  baruKol[kolIdx.tgl_input] = new Date();
+  shKol.appendRow(baruKol);
+
+  shStr.getRange(barisNo, idx.status + 1, 1, 3).setValues([['Disetujui', catatan, idKol]]);
+  return { ok: true, id_setoran: idSetoran, status: 'Disetujui', id_koleksi: idKol, catatan_admin: catatan };
 }
 
 function apiUbahStatusAnggota_(req, cfg) {
@@ -688,6 +825,77 @@ function validasiKoleksiInput_(d) {
     link_file: link,
     sorotan: d.sorotan === true
   };
+}
+
+function validasiSetoranInput_(d) {
+  var judul = String(d.judul || '').trim().slice(0, 240);
+  if (!judul) throw new Error('Judul dokumen wajib diisi.');
+  var jenis = String(d.jenis || '').trim();
+  if (!jenis) throw new Error('Jenis dokumen wajib dipilih.');
+  var th = d.tahun ? Number(d.tahun) : new Date().getFullYear();
+  if (th < 1900 || th > 2100) throw new Error('Tahun terbit tidak masuk akal.');
+  var b64 = String(d.pdf_base64 || '').replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+  if (!b64) throw new Error('File PDF wajib dilampirkan.');
+  if (b64.length > Math.ceil(MAKS_PDF_BYTE * 4 / 3) + 16) {
+    throw new Error('Ukuran file PDF melebihi batas maksimal 12 MB.');
+  }
+  var bytes = Utilities.base64Decode(b64);
+  if (bytes.length > MAKS_PDF_BYTE) throw new Error('Ukuran file PDF melebihi batas maksimal 12 MB.');
+  if (bytes.length < 5 || bytes[0] !== 37 || bytes[1] !== 80 || bytes[2] !== 68 || bytes[3] !== 70 || bytes[4] !== 45) {
+    throw new Error('File bukan PDF yang valid. Pastikan mengunggah berkas berekstensi .pdf asli.');
+  }
+  var namaBersih = String(d.nama_file || 'dokumen.pdf').replace(/[^A-Za-z0-9._ -]/g, '').trim() || 'dokumen.pdf';
+  if (!/\.pdf$/i.test(namaBersih)) namaBersih += '.pdf';
+  return {
+    judul: judul,
+    penulis: String(d.penulis || '').trim().slice(0, 200),
+    tahun: th,
+    jenis: jenis,
+    kategori: String(d.kategori || '').trim(),
+    kata_kunci: String(d.kata_kunci || '').trim().slice(0, 200),
+    abstrak: String(d.abstrak || '').trim().slice(0, 3000),
+    nama_file: namaBersih.slice(0, 120),
+    bytes: bytes
+  };
+}
+
+function petaBarisSetoran_(r, idx) {
+  return {
+    id_setoran: String(r[idx.id_setoran] || ''),
+    tgl_setor: r[idx.tgl_setor] instanceof Date ? r[idx.tgl_setor].toISOString().slice(0, 10) : String(r[idx.tgl_setor] || ''),
+    email: String(r[idx.email] || '').trim().toLowerCase(),
+    nama_penyetor: String(r[idx.nama_penyetor] || '').trim(),
+    judul: String(r[idx.judul] || '').trim(),
+    penulis: String(r[idx.penulis] || '').trim(),
+    tahun: r[idx.tahun] ? Number(r[idx.tahun]) : '',
+    jenis: String(r[idx.jenis] || '').trim(),
+    kategori: String(r[idx.kategori] || '').trim(),
+    kata_kunci: String(r[idx.kata_kunci] || '').trim(),
+    abstrak: String(r[idx.abstrak] || '').trim(),
+    file_id: String(r[idx.file_id] || '').trim(),
+    nama_file: String(r[idx.nama_file] || '').trim(),
+    status: String(r[idx.status] || 'Menunggu').trim(),
+    catatan_admin: String(r[idx.catatan_admin] || '').trim(),
+    id_koleksi: String(r[idx.id_koleksi] || '').trim()
+  };
+}
+
+function bacaOpsiKategori_(ss) {
+  var shKat = ss.getSheetByName(SHEET.KATEGORI);
+  var rawKat = shKat ? shKat.getDataRange().getValues().slice(1) : [];
+  return {
+    jenis: rawKat.map(function (r) { return String(r[0] || '').trim(); }).filter(String),
+    kategori: rawKat.map(function (r) { return String(r[1] || '').trim(); }).filter(String)
+  };
+}
+
+function idSetoranBaru_(idAda, tahun) {
+  var th = Number(tahun) || new Date().getFullYear();
+  var maks = idAda.reduce(function (m, id) {
+    var x = String(id).match(/^STR-\d{4}-(\d+)$/);
+    return x ? Math.max(m, Number(x[1])) : m;
+  }, 0);
+  return 'STR-' + th + '-' + ('000' + (maks + 1)).slice(-4);
 }
 
 function cariAnggota_(sh, email) {
