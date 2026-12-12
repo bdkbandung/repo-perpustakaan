@@ -5,7 +5,7 @@
 - **Alamat:** Jl. Soekarno Hatta No. 716 Kota Bandung
 - **Repositori GitHub:** `https://github.com/bdkbandung/repo-perpustakaan` (Public, kontributor: `riffalutama`)
 - **Website live (GitHub Pages):** `https://bdkbandung.github.io/repo-perpustakaan/` (branch `main`, folder `/docs`)
-- **Authorized JavaScript origin (OAuth):** `https://bdkbandung.github.io`
+- **Backend Apps Script & Google OAuth:** aktif di akun instansi (`bdkbdg82@gmail.com`), Web App API terhubung, Google OAuth berstatus *In production* untuk origin `https://bdkbandung.github.io`
 - **Logo:** `docs/assets/logo-kemenag.png` (708x635 px)
 - **Referensi fungsional:** `https://repo.bdkjakarta.id/` (katalog modern dengan pencarian terpadu, filter kategori, sorotan pilihan, dan akses dokumen lengkap khusus anggota).
 - **Kendala utama:** anggaran Rp0 (tanpa sewa VPS, server database, atau hosting berbayar), mudah dikelola pustakawan non-IT lewat Google Sheets dan Google Drive, serta ringan dibuka di jaringan kantor maupun ponsel.
