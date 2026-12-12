@@ -12,9 +12,10 @@ repo-perpustakaan/
   docs/                 Folder website statis (langsung bisa dipasang ke GitHub Pages / Cloudflare Pages)
     index.html          Kerangka halaman
     assets/
-      app.js            Pencarian, saringan, rute halaman, tombol tema
-      portal.js         Halaman Anggota (Masuk Google, daftar baca) & Panel Pengelola
-      style.css         Tampilan tema terang dan gelap (Kabut Priangan & Basal Gelap)
+      app.js            Pencarian, saringan, rute halaman, tombol tema, pencatat aktivitas
+      panduan.js        Buku panduan interaktif untuk Anggota & Pengelola (#/panduan)
+      portal.js         Halaman Anggota & Panel Pengelola (Anggota, Setoran, Koleksi, Kategori, Laporan)
+      style.css         Tampilan tema terang/gelap (Kabut Priangan & Basal Gelap) + gaya cetak PDF A4
       logo-kemenag.png  Logo Kementerian Agama RI
     data/
       catalog.json      Data katalog contoh (terganti otomatis saat Terbitkan)

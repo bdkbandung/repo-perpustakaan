@@ -8,6 +8,7 @@
   const KUNCI_MARKAH = 'repo_markah_v1';
   const KUNCI_ANGGOTA = 'repo_sesi_anggota_v1';
   const KUNCI_ADMIN = 'repo_sesi_admin_v1';
+  const KUNCI_VID = 'repo_vid_v1';
   const MAKS_PDF_BYTE = 12 * 1024 * 1024;
 
   const OPSI_BAWAAN = {
@@ -104,6 +105,54 @@
     return `<span class="lencana ${kelas}">${e(st)}</span>`;
   };
 
+  function ambilVisitorId() {
+    let v = localStorage.getItem(KUNCI_VID);
+    if (!v) {
+      v = (crypto && crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : String(Math.random()).slice(2) + Date.now()).slice(0, 16);
+      localStorage.setItem(KUNCI_VID, v);
+    }
+    return v;
+  }
+
+  function catatAktivitas(K, tipe, docId = '') {
+    if (!K || !K.situs || !K.situs.api_url || K.contoh) return;
+    if (tipe === 'sesi') {
+      if (sessionStorage.getItem('repo_sesi_log_v1')) return;
+      sessionStorage.setItem('repo_sesi_log_v1', '1');
+    } else if (tipe === 'buka' && docId) {
+      const s = bacaJson(sessionStorage, 'repo_buka_log_v1', {});
+      if (s[docId]) return;
+      s[docId] = 1;
+      sessionStorage.setItem('repo_buka_log_v1', JSON.stringify(s));
+    }
+    fetch(K.situs.api_url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ aksi: 'catat_aktivitas', tipe, visitor: ambilVisitorId(), doc_id: docId }),
+      keepalive: true,
+    }).catch(() => {});
+  }
+
+  function angkaID(n) {
+    return Number(n || 0).toLocaleString('id-ID');
+  }
+
+  function formatUkuran(bytes) {
+    if (!bytes) return '';
+    return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB';
+  }
+
+  function unduhCsvLaporan(lap) {
+    const baris = [['Tanggal', 'Sesi Kunjungan', 'Pengunjung Unik', 'Pembukaan Karya', 'Unduhan Dokumen']];
+    (lap.harian || []).forEach((h) => baris.push([h.tanggal, h.sesi, h.pengunjung_unik, h.pembukaan, h.unduhan]));
+    const csv = baris.map((r) => r.join(',')).join('\n');
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    a.download = `Laporan-Statistik-BDK-Bandung-${lap.dari}-${lap.sampai}.csv`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
   // ---------- State portal ----------
   let dataSetoranSaya = null;
   let sedangMuatSetoran = false;
@@ -116,6 +165,12 @@
   let filterSetoran = 'Menunggu';
   let cariKoleksiAdmin = '';
   let editDok = null;
+  let daftarFileDrive = null;
+  let bukaPemilihDrive = false;
+  let draftKategori = null;
+  let dataLaporan = null;
+  let sedangMuatLaporan = false;
+  let filterLaporan = { periode: 'tahun_ini', dari: '', sampai: '', hanyaAktif: false };
   let hasilIzin = null;
   let konfirmHapus = '';
 
@@ -436,8 +491,32 @@
               </select></div>
             <div class="medan"><label for="d-kunci">Kata kunci (pisahkan dengan ;)</label>
               <input id="d-kunci" name="kata_kunci" value="${e(d.kata_kunci || '')}"></div>
-            <div class="medan penuh"><label for="d-file">Tautan atau ID file Google Drive (wajib jika Terbit)</label>
-              <input id="d-file" name="link_file" value="${e(d.link_file || '')}" placeholder="https://drive.google.com/file/d/.../view"></div>
+            <div class="medan penuh">
+              <label for="d-file">File PDF Google Drive (wajib jika Terbit)</label>
+              <div class="alat-drive">
+                <button class="tombol kecil" type="button" data-portal="muat-file-drive">${bukaPemilihDrive ? 'Tutup daftar Drive' : 'Pilih dari folder Koleksi PDF'}</button>
+                <label class="tombol kecil">
+                  <span>Upload PDF langsung (maks 12 MB)</span>
+                  <input type="file" accept="application/pdf,.pdf" data-portal="upload-pdf-admin" hidden>
+                </label>
+              </div>
+              <p class="catatan" id="pesan-drive-dok" aria-live="polite"></p>
+              ${bukaPemilihDrive ? `<div class="pemilih-drive">
+                ${!daftarFileDrive
+                  ? '<p class="catatan" role="status">Memuat daftar PDF dari folder Koleksi PDF...</p>'
+                  : daftarFileDrive.length
+                    ? `<ul class="daftar-drive">${daftarFileDrive.map((f) => `
+                        <li>
+                          <button type="button" class="item-drive" data-portal="pilih-file-drive" data-link="${e(f.link)}" data-nama="${e(f.nama)}">
+                            <span class="item-drive-nama">${e(f.nama)}</span>
+                            <span class="catatan">${e(formatUkuran(f.ukuran))}${f.tgl ? ' · ' + e(f.tgl) : ''}</span>
+                            ${f.kode_koleksi ? `<span class="lencana st-netral">Sudah di ${e(f.kode_koleksi)}</span>` : '<span class="lencana st-aktif">Belum di katalog</span>'}
+                          </button>
+                        </li>`).join('')}</ul>`
+                    : '<p class="catatan">Belum ada file PDF di folder Koleksi PDF.</p>'}
+              </div>` : ''}
+              <input id="d-file" name="link_file" value="${e(d.link_file || '')}" placeholder="Terisi otomatis dari pilihan di atas, atau tempel tautan Drive manual">
+            </div>
             <div class="medan penuh"><label for="d-abstrak">Abstrak</label>
               <textarea id="d-abstrak" name="abstrak" rows="4">${e(d.abstrak || '')}</textarea></div>
             <label class="cek-baris penuh"><input type="checkbox" name="sorotan"${d.sorotan ? ' checked' : ''}> Tampilkan di Sorotan pilihan beranda</label>
@@ -462,6 +541,125 @@
                 </tr>`).join('')}</tbody>
             </table></div>`
           : `<div class="kosong"><p>Tidak ada koleksi yang cocok.</p></div>`}`;
+    } else if (tabAdmin === 'kategori') {
+      if (!draftKategori) {
+        draftKategori = {
+          jenis: [...((dataAdmin.opsi && dataAdmin.opsi.jenis) || OPSI_BAWAAN.jenis)],
+          kategori: [...((dataAdmin.opsi && dataAdmin.opsi.kategori) || OPSI_BAWAAN.kategori)]
+        };
+      }
+      const blokDaftar = (grup, judulBlok, placeholder) => `
+        <section class="kotak-kategori">
+          <h3>${judulBlok} (${draftKategori[grup].length})</h3>
+          <ul class="daftar-kat-edit">
+            ${draftKategori[grup].map((val, i) => `
+              <li>
+                <input type="text" value="${e(val)}" aria-label="${judulBlok} ${i + 1}" data-portal="ubah-kat-item" data-grup="${grup}" data-idx="${i}" maxlength="80">
+                <button class="tombol kecil" type="button" data-portal="hapus-kat-item" data-grup="${grup}" data-idx="${i}" aria-label="Hapus ${e(val)}">Hapus</button>
+              </li>`).join('')}
+          </ul>
+          <div class="tambah-kat-baris">
+            <input type="text" id="baru-${grup}" placeholder="${placeholder}" maxlength="80">
+            <button class="tombol kecil" type="button" data-portal="tambah-kat-item" data-grup="${grup}">Tambah</button>
+          </div>
+        </section>`;
+      isiTab = `
+        <p class="sub">Tambah, ubah nama, atau hapus pilihan Jenis dokumen dan Kategori topik. Perubahan langsung sinkron ke tab Kategori di Google Sheets dan seluruh formulir unggah.</p>
+        <div class="grid-kategori">
+          ${blokDaftar('jenis', 'Jenis dokumen', 'Contoh: Jurnal Ilmiah')}
+          ${blokDaftar('kategori', 'Kategori topik', 'Contoh: Ekoteologi')}
+        </div>
+        <div class="aksi" style="margin-top:1.25rem">
+          <button class="tombol utama" type="button" data-portal="simpan-kategori">Simpan perubahan kategori</button>
+          <button class="tombol" type="button" data-portal="reset-kategori">Batalkan perubahan</button>
+        </div>`;
+    } else if (tabAdmin === 'laporan') {
+      const lap = dataLaporan;
+      const barisTampil = lap
+        ? (filterLaporan.hanyaAktif ? lap.harian.filter((h) => h.sesi || h.pembukaan || h.unduhan) : lap.harian)
+        : [];
+      isiTab = `
+        <form class="baris-alat non-cetak" data-portal="muat-laporan">
+          <div class="medan-inline">
+            <label for="lap-periode">Periode laporan</label>
+            <select id="lap-periode" name="periode" data-portal="ubah-periode">
+              <option value="tahun_ini"${filterLaporan.periode === 'tahun_ini' ? ' selected' : ''}>Tahun ini (${new Date().getFullYear()})</option>
+              <option value="bulan_ini"${filterLaporan.periode === 'bulan_ini' ? ' selected' : ''}>Bulan ini</option>
+              <option value="30_hari"${filterLaporan.periode === '30_hari' ? ' selected' : ''}>30 Hari Terakhir</option>
+              <option value="rentang"${filterLaporan.periode === 'rentang' ? ' selected' : ''}>Rentang tanggal khusus</option>
+            </select>
+          </div>
+          ${filterLaporan.periode === 'rentang' ? `
+            <div class="medan-inline"><label for="lap-dari">Dari tanggal</label><input id="lap-dari" name="dari" type="date" value="${e(filterLaporan.dari)}" required></div>
+            <div class="medan-inline"><label for="lap-sampai">Sampai tanggal</label><input id="lap-sampai" name="sampai" type="date" value="${e(filterLaporan.sampai)}" required></div>` : ''}
+          <div class="aksi">
+            <button class="tombol" type="submit">Muat laporan</button>
+            ${lap ? '<button class="tombol utama" type="button" data-portal="cetak-laporan">Cetak / Simpan PDF</button><button class="tombol" type="button" data-portal="unduh-csv">Unduh CSV</button>' : ''}
+          </div>
+        </form>
+        ${sedangMuatLaporan && !lap
+          ? '<p class="catatan" role="status">Menyusun laporan statistik dari Google Sheets...</p>'
+          : lap
+            ? `<article class="lembar-laporan">
+                <header class="laporan-kepala">
+                  <div class="laporan-instansi">
+                    <img src="assets/logo-kemenag.png" alt="" width="44" height="39">
+                    <div>
+                      <h2>${e((s.nama_instansi || 'Balai Diklat Keagamaan Bandung').toUpperCase())}</h2>
+                      <p class="laporan-sub">Laporan Resmi Statistik &amp; Analitik Penggunaan Repositori</p>
+                      <p class="laporan-alamat">${e(s.alamat || 'Jl. Soekarno Hatta No. 716 Kota Bandung')}</p>
+                    </div>
+                  </div>
+                  <div class="laporan-meta">
+                    <p><strong>Periode:</strong> ${e(lap.label_periode)}</p>
+                    <p><strong>Waktu Cetak:</strong> ${e(lap.waktu_cetak || new Date().toLocaleString('id-ID'))}</p>
+                  </div>
+                </header>
+
+                <div class="laporan-metrik">
+                  <div class="metrik-kartu"><span>Total Sesi Kunjungan</span><strong>${angkaID(lap.ringkasan.sesi)}</strong></div>
+                  <div class="metrik-kartu"><span>Pengunjung Unik</span><strong>${angkaID(lap.ringkasan.pengunjung_unik)}</strong></div>
+                  <div class="metrik-kartu"><span>Pembukaan Karya</span><strong>${angkaID(lap.ringkasan.pembukaan)}</strong></div>
+                  <div class="metrik-kartu"><span>Unduhan Dokumen</span><strong>${angkaID(lap.ringkasan.unduhan)}</strong></div>
+                </div>
+
+                <section class="laporan-seksi">
+                  <div class="laporan-seksi-kepala">
+                    <h3>1. Rekapitulasi Aktivitas Harian</h3>
+                    <label class="cek-baris non-cetak"><input type="checkbox" data-portal="toggle-hanya-aktif"${filterLaporan.hanyaAktif ? ' checked' : ''}> Hanya tanggal yang ada aktivitas</label>
+                  </div>
+                  ${barisTampil.length
+                    ? `<div class="tabel-gulir"><table class="tabel tabel-laporan">
+                        <thead><tr><th>Tanggal</th><th class="rata-kanan">Sesi Kunjungan</th><th class="rata-kanan">Pembukaan Karya</th><th class="rata-kanan">Unduhan Dokumen</th></tr></thead>
+                        <tbody>${barisTampil.map((h) => `
+                          <tr>
+                            <td>${e(h.tanggal)}</td>
+                            <td class="rata-kanan">${angkaID(h.sesi)}</td>
+                            <td class="rata-kanan">${angkaID(h.pembukaan)}</td>
+                            <td class="rata-kanan">${angkaID(h.unduhan)}</td>
+                          </tr>`).join('')}</tbody>
+                      </table></div>`
+                    : '<p class="catatan">Belum ada aktivitas terekam pada periode ini. Aktivitas mulai tercatat otomatis setiap ada pengunjung membuka situs.</p>'}
+                </section>
+
+                <section class="laporan-seksi">
+                  <h3>2. Karya Paling Banyak Dibuka</h3>
+                  ${lap.top_karya && lap.top_karya.length
+                    ? `<div class="tabel-gulir"><table class="tabel tabel-laporan">
+                        <thead><tr><th>No</th><th>Kode</th><th>Judul Dokumen</th><th>Jenis</th><th class="rata-kanan">Pembukaan</th></tr></thead>
+                        <tbody>${lap.top_karya.map((k, i) => `
+                          <tr>
+                            <td>${i + 1}</td>
+                            <td>${e(k.id)}</td>
+                            <td>${e(k.judul)}</td>
+                            <td>${e(k.jenis || '-')}</td>
+                            <td class="rata-kanan">${angkaID(k.pembukaan)}</td>
+                          </tr>`).join('')}</tbody>
+                      </table></div>`
+                    : '<p class="catatan">Belum ada pembukaan karya tercatat pada periode ini.</p>'}
+                </section>
+              </article>`
+            : '<p class="catatan">Klik Muat laporan untuk mengambil statistik terbaru.</p>'}`;
     } else {
       const pg = dataAdmin.pengaturan || {};
       isiTab = `
@@ -487,7 +685,7 @@
     return `
       <div class="wadah blok">
         ${sesi.simulasi ? '<p class="catatan-sim">Mode contoh lokal. Perubahan di panel ini hanya tersimpan sementara di browser sampai URL Apps Script dipasang.</p>' : ''}
-        <div class="portal-kepala">
+        <div class="portal-kepala non-cetak">
           <div>
             <p class="detail-jenis">Panel Pengelola</p>
             <h1>${e(sesi.nama)}</h1>
@@ -498,12 +696,14 @@
             <button class="tombol" type="button" data-portal="keluar-pengelola">Keluar</button>
           </div>
         </div>
-        <p class="catatan" id="pesan-pengelola" aria-live="polite"></p>
-        <div class="tab-bar" role="tablist" aria-label="Menu pengelola">
+        <p class="catatan non-cetak" id="pesan-pengelola" aria-live="polite"></p>
+        <div class="tab-bar non-cetak" role="tablist" aria-label="Menu pengelola">
           <button type="button" role="tab" aria-selected="${tabAdmin === 'anggota'}" data-portal="tab" data-tab="anggota">Anggota (${dataAdmin.anggota.length}${menungguAng ? ', ' + menungguAng + ' menunggu' : ''})</button>
           <button type="button" role="tab" aria-selected="${tabAdmin === 'setoran'}" data-portal="tab" data-tab="setoran">Setoran (${daftarSetoran.length}${menungguStr ? ', ' + menungguStr + ' menunggu' : ''})</button>
           <button type="button" role="tab" aria-selected="${tabAdmin === 'koleksi'}" data-portal="tab" data-tab="koleksi">Koleksi (${dataAdmin.koleksi.length})</button>
-          <button type="button" role="tab" aria-selected="${tabAdmin === 'pengaturan'}" data-portal="tab" data-tab="pengaturan">Pengaturan &amp; Izin</button>
+          <button type="button" role="tab" aria-selected="${tabAdmin === 'kategori'}" data-portal="tab" data-tab="kategori">Kategori</button>
+          <button type="button" role="tab" aria-selected="${tabAdmin === 'laporan'}" data-portal="tab" data-tab="laporan">Laporan</button>
+          <button type="button" role="tab" aria-selected="${tabAdmin === 'pengaturan'}" data-portal="tab" data-tab="pengaturan">Pengaturan</button>
         </div>
         <div class="panel-portal tab-isi" role="tabpanel">${isiTab}</div>
       </div>`;
@@ -605,6 +805,39 @@
     }
   }
 
+  async function muatLaporanAdmin(K, rerender, toast) {
+    const sesi = ambilSesiAdmin();
+    if (!sesi || sedangMuatLaporan) return;
+    sedangMuatLaporan = true;
+    rerender();
+    if (sesi.simulasi) {
+      const hari = new Date().toISOString().slice(0, 10);
+      dataLaporan = {
+        label_periode: 'Mode Contoh (' + hari.slice(0, 4) + ')',
+        dari: hari, sampai: hari, waktu_cetak: new Date().toLocaleString('id-ID'),
+        ringkasan: { sesi: 0, pengunjung_unik: 0, pembukaan: 0, unduhan: 0 },
+        harian: [{ tanggal: hari, sesi: 0, pengunjung_unik: 0, pembukaan: 0, unduhan: 0 }],
+        top_karya: []
+      };
+      sedangMuatLaporan = false;
+      return rerender();
+    }
+    try {
+      dataLaporan = await kirimApi(K.situs.api_url, 'laporan_statistik', {
+        admin_token: sesi.admin_token,
+        periode: filterLaporan.periode,
+        dari: filterLaporan.dari,
+        sampai: filterLaporan.sampai
+      });
+      sedangMuatLaporan = false;
+      rerender();
+    } catch (err) {
+      sedangMuatLaporan = false;
+      toast(err.message);
+      rerender();
+    }
+  }
+
   function tanganiAksi(main, getK, rerender, toast) {
     main.addEventListener('click', async (ev) => {
       const b = ev.target.closest('[data-portal]');
@@ -655,21 +888,111 @@
       if (aksi === 'tab') {
         tabAdmin = b.dataset.tab;
         konfirmHapus = '';
+        bukaPemilihDrive = false;
+        if (tabAdmin === 'laporan' && !dataLaporan) { muatLaporanAdmin(K, rerender, toast); return; }
         return rerender();
       }
       if (aksi === 'tambah-dok') {
         editDok = editDok ? null : { id: '', status: 'Draft', tahun: new Date().getFullYear() };
+        bukaPemilihDrive = false;
         return rerender();
       }
-      if (aksi === 'batal-dok') { editDok = null; return rerender(); }
+      if (aksi === 'batal-dok') { editDok = null; bukaPemilihDrive = false; return rerender(); }
       if (aksi === 'edit-dok') {
         const found = dataAdmin.koleksi.find((x) => x.id === b.dataset.id);
-        if (found) { editDok = { ...found }; rerender(); }
+        if (found) { editDok = { ...found }; bukaPemilihDrive = false; rerender(); }
         return;
       }
 
       const sesi = ambilSesiAdmin();
       if (!sesi) return;
+
+      function simpanDraftFormDok() {
+        const form = document.querySelector('form[data-portal="simpan-dok"]');
+        if (!form || !editDok) return;
+        const fd = Object.fromEntries(new FormData(form));
+        Object.assign(editDok, {
+          judul: fd.judul ?? editDok.judul, penulis: fd.penulis ?? editDok.penulis,
+          tahun: fd.tahun ? Number(fd.tahun) : editDok.tahun, jenis: fd.jenis ?? editDok.jenis,
+          kategori: fd.kategori ?? editDok.kategori, status: fd.status ?? editDok.status,
+          kata_kunci: fd.kata_kunci ?? editDok.kata_kunci, abstrak: fd.abstrak ?? editDok.abstrak,
+          link_file: fd.link_file ?? editDok.link_file,
+          sorotan: Boolean(form.querySelector('[name="sorotan"]') && form.querySelector('[name="sorotan"]').checked)
+        });
+      }
+
+      if (aksi === 'muat-file-drive') {
+        simpanDraftFormDok();
+        bukaPemilihDrive = !bukaPemilihDrive;
+        if (!bukaPemilihDrive) return rerender();
+        daftarFileDrive = null;
+        rerender();
+        try {
+          daftarFileDrive = sesi.simulasi
+            ? [{ id: 'CONTOH_DRV_1', nama: 'Contoh_Laporan_2026.pdf', ukuran: 1850000, tgl: '2026-12-12', link: 'https://drive.google.com/file/d/CONTOH_DRV_1/view', kode_koleksi: '' }]
+            : (await kirimApi(K.situs.api_url, 'daftar_file_drive', { admin_token: sesi.admin_token })).files;
+          rerender();
+        } catch (err) {
+          bukaPemilihDrive = false;
+          toast(err.message);
+          rerender();
+        }
+        return;
+      }
+
+      if (aksi === 'pilih-file-drive') {
+        simpanDraftFormDok();
+        const link = b.dataset.link;
+        const nama = String(b.dataset.nama || '').replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
+        const fLink = document.querySelector('#d-file');
+        const fJudul = document.querySelector('#d-judul');
+        if (fLink) fLink.value = link;
+        if (fJudul && !fJudul.value.trim() && nama) fJudul.value = nama;
+        if (editDok) { editDok.link_file = link; if (!editDok.judul && nama) editDok.judul = nama; }
+        bukaPemilihDrive = false;
+        toast('File Drive dipilih');
+        return rerender();
+      }
+
+      if (aksi === 'tambah-kat-item') {
+        const grup = b.dataset.grup;
+        const inp = document.querySelector('#baru-' + grup);
+        const val = inp ? inp.value.trim() : '';
+        if (!val) return;
+        draftKategori[grup].push(val);
+        return rerender();
+      }
+
+      if (aksi === 'hapus-kat-item') {
+        draftKategori[b.dataset.grup].splice(Number(b.dataset.idx), 1);
+        return rerender();
+      }
+
+      if (aksi === 'reset-kategori') {
+        draftKategori = null;
+        return rerender();
+      }
+
+      if (aksi === 'simpan-kategori') {
+        b.disabled = true;
+        try {
+          if (sesi.simulasi) {
+            dataAdmin.opsi = { jenis: [...draftKategori.jenis], kategori: [...draftKategori.kategori] };
+          } else {
+            const r = await kirimApi(K.situs.api_url, 'simpan_kategori', {
+              admin_token: sesi.admin_token, jenis: draftKategori.jenis, kategori: draftKategori.kategori
+            });
+            dataAdmin.opsi = r.opsi;
+          }
+          draftKategori = null;
+          toast('Jenis dan kategori tersimpan ke Google Sheets');
+          rerender();
+        } catch (err) { b.disabled = false; toast(err.message); }
+        return;
+      }
+
+      if (aksi === 'cetak-laporan') { window.print(); return; }
+      if (aksi === 'unduh-csv' && dataLaporan) { unduhCsvLaporan(dataLaporan); return; }
 
       if (aksi === 'set-anggota') {
         const email = b.dataset.email, status = b.dataset.status;
@@ -731,18 +1054,68 @@
       }
     });
 
-    main.addEventListener('change', (ev) => {
-      if (ev.target.dataset.portal === 'filter-anggota') { filterAnggota = ev.target.value; rerender(); }
-      if (ev.target.dataset.portal === 'filter-setoran') { filterSetoran = ev.target.value; rerender(); }
+    main.addEventListener('change', async (ev) => {
+      const t = ev.target;
+      const K = getK();
+      if (t.dataset.portal === 'filter-anggota') { filterAnggota = t.value; rerender(); }
+      if (t.dataset.portal === 'filter-setoran') { filterSetoran = t.value; rerender(); }
+      if (t.dataset.portal === 'ubah-periode') {
+        filterLaporan.periode = t.value;
+        if (t.value !== 'rentang') muatLaporanAdmin(K, rerender, toast);
+        else rerender();
+      }
+      if (t.dataset.portal === 'toggle-hanya-aktif') { filterLaporan.hanyaAktif = t.checked; rerender(); }
+      if (t.dataset.portal === 'upload-pdf-admin') {
+        const sesi = ambilSesiAdmin();
+        const file = t.files && t.files[0];
+        const info = document.querySelector('#pesan-drive-dok');
+        if (!sesi || !file) return;
+        if (!/\.pdf$/i.test(file.name) && file.type !== 'application/pdf') {
+          if (info) info.textContent = 'Hanya file berformat PDF yang diperbolehkan.';
+          t.value = ''; return;
+        }
+        if (file.size > MAKS_PDF_BYTE) {
+          if (info) info.textContent = 'Ukuran PDF melebihi 12 MB. Unggah langsung ke folder Koleksi PDF di Drive lalu gunakan tombol Pilih dari folder Koleksi PDF.';
+          t.value = ''; return;
+        }
+        if (info) info.textContent = 'Mengunggah PDF ke folder Koleksi PDF...';
+        try {
+          let link = '', nama = file.name;
+          if (sesi.simulasi) {
+            link = 'https://drive.google.com/file/d/CONTOH_UPLOAD_' + Date.now() + '/view';
+          } else {
+            const pdf_base64 = await bacaFileBase64(file);
+            const r = await kirimApi(K.situs.api_url, 'unggah_pdf_pengelola', {
+              admin_token: sesi.admin_token, nama_file: file.name, pdf_base64
+            });
+            link = r.link; nama = r.nama;
+          }
+          const fLink = document.querySelector('#d-file');
+          const fJudul = document.querySelector('#d-judul');
+          const saran = nama.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
+          if (fLink) fLink.value = link;
+          if (fJudul && !fJudul.value.trim() && saran) fJudul.value = saran;
+          if (editDok) { editDok.link_file = link; if (!editDok.judul && saran) editDok.judul = saran; }
+          if (info) info.textContent = 'PDF tersimpan di folder Koleksi PDF: ' + nama;
+          toast('PDF berhasil diunggah ke Koleksi PDF');
+        } catch (err) {
+          if (info) info.textContent = err.message;
+        }
+        t.value = '';
+      }
     });
 
     main.addEventListener('input', (ev) => {
-      if (ev.target.dataset.portal === 'cari-koleksi') {
-        cariKoleksiAdmin = ev.target.value;
-        const pos = ev.target.selectionStart;
+      const t = ev.target;
+      if (t.dataset.portal === 'cari-koleksi') {
+        cariKoleksiAdmin = t.value;
+        const pos = t.selectionStart;
         rerender();
         const el = document.querySelector('#cari-kol-admin');
         if (el) { el.focus(); el.setSelectionRange(pos, pos); }
+      }
+      if (t.dataset.portal === 'ubah-kat-item' && draftKategori) {
+        draftKategori[t.dataset.grup][Number(t.dataset.idx)] = t.value;
       }
     });
 
@@ -762,6 +1135,14 @@
       const K = getK();
       const btn = ev.submitter || form.querySelector('[type="submit"]');
       const f = Object.fromEntries(new FormData(form));
+
+      if (aksi === 'muat-laporan') {
+        filterLaporan.periode = f.periode || filterLaporan.periode;
+        if (f.dari) filterLaporan.dari = f.dari;
+        if (f.sampai) filterLaporan.sampai = f.sampai;
+        muatLaporanAdmin(K, rerender, toast);
+        return;
+      }
 
       if (aksi === 'daftar-anggota') {
         const sesi = ambilSesiAnggota();
@@ -924,7 +1305,7 @@
   }
 
   global.Portal = {
-    adaDiMarkah, toggleMarkah, ambilSesiAnggota, ambilSesiAdmin,
+    adaDiMarkah, toggleMarkah, ambilSesiAnggota, ambilSesiAdmin, catatAktivitas,
     renderAnggota, renderPengelola, pasangGis, muatSetoranAnggota, muatRingkasanAdmin, tanganiAksi
   };
 })(typeof window !== 'undefined' ? window : globalThis);

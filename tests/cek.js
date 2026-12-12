@@ -90,6 +90,26 @@ const strOk = gas.validasiSetoranInput_({ judul: 'Laporan Uji', jenis: 'Laporan 
 assert.equal(strOk.nama_file, 'laporanjahat.pdf');
 assert.equal(gas.idSetoranBaru_(['STR-2026-0001', 'STR-2026-0004'], 2026), 'STR-2026-0005');
 assert.equal(gas.ubahUkuranThumb_('https://lh3.googleusercontent.com/abc=s220', 480), 'https://lh3.googleusercontent.com/abc=s480');
+assert.deepEqual([...gas.bersihkanDaftarTeks_([' Ekoteologi ', 'ekoteologi', '', 'Layanan'])], ['Ekoteologi', 'Layanan']);
+
+// Uji agregasi statistik harian & penyusunan laporan
+let rowStat = ['2026-12-12', 0, 0, 0, 0, '', '{}'];
+rowStat = gas.perbaruiBarisStatistik_(rowStat, 'sesi', 'v1', '');
+rowStat = gas.perbaruiBarisStatistik_(rowStat, 'sesi', 'v1', '');
+rowStat = gas.perbaruiBarisStatistik_(rowStat, 'sesi', 'v2', '');
+rowStat = gas.perbaruiBarisStatistik_(rowStat, 'buka', 'v1', 'REP-2025-0001');
+rowStat = gas.perbaruiBarisStatistik_(rowStat, 'unduh', 'v1', 'REP-2025-0001');
+assert.equal(rowStat[1], 3);
+assert.equal(rowStat[2], 2);
+assert.equal(rowStat[3], 1);
+assert.equal(rowStat[4], 1);
+const lap = gas.susunLaporanStatistik_([rowStat], 'bulan_ini', '2026-12-12', '', '', { 'REP-2025-0001': { judul: 'SIMPEL', jenis: 'Laporan Aktualisasi' } });
+assert.equal(lap.ringkasan.sesi, 3);
+assert.equal(lap.ringkasan.pengunjung_unik, 2);
+assert.equal(lap.ringkasan.pembukaan, 1);
+assert.equal(lap.ringkasan.unduhan, 1);
+assert.equal(lap.harian.length, 12);
+assert.equal(lap.top_karya[0].judul, 'SIMPEL');
 
 const idx = gas.indeksKolom_(gas.KOLOM_KOLEKSI, gas.KOLOM_KOLEKSI);
 const hasil = gas.susunKatalog_([
@@ -171,7 +191,7 @@ assert.deepEqual(gagalKontras, [], 'Kontras gagal: ' + gagalKontras.join('; '));
 
 // 4. Cek bebas em-dash (R-02), bebas rahasia/token, batas glassmorphism (R-10), logo & semantik dasar (R-39)
 const polaRahasia = /(ghp_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|GOCSPX-[A-Za-z0-9_-]{10,}|BEGIN (RSA |EC )?PRIVATE KEY)/;
-for (const f of ['PRD.md', 'DESIGN.md', 'AGENTS.md', 'README.md', 'docs/index.html', 'docs/assets/app.js', 'docs/assets/portal.js', 'docs/assets/style.css', 'docs/data/catalog.json', 'apps-script/Code.gs']) {
+for (const f of ['PRD.md', 'DESIGN.md', 'AGENTS.md', 'README.md', 'docs/index.html', 'docs/assets/app.js', 'docs/assets/panduan.js', 'docs/assets/portal.js', 'docs/assets/style.css', 'docs/data/catalog.json', 'apps-script/Code.gs']) {
   const isi = fs.readFileSync(path.join(root, f), 'utf8');
   assert.ok(!isi.includes('\u2014'), 'Ditemukan em-dash di ' + f);
   assert.ok(!polaRahasia.test(isi), 'Terdeteksi pola token/rahasia di ' + f);

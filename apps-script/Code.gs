@@ -11,6 +11,7 @@ var SHEET = {
   KATEGORI: 'Kategori',
   ANGGOTA: 'Anggota',
   SETORAN: 'Setoran',
+  STATISTIK: 'Statistik',
   PENGELOLA: 'Pengelola',
   PENGATURAN: 'Pengaturan'
 };
@@ -20,6 +21,7 @@ var KOLOM_KOLEKSI = ['id', 'status', 'judul', 'penulis', 'tahun', 'jenis', 'kate
 var KOLOM_ANGGOTA = ['email', 'nama', 'unit', 'status', 'akses_drive', 'tgl_daftar', 'catatan'];
 var KOLOM_SETORAN = ['id_setoran', 'tgl_setor', 'email', 'nama_penyetor', 'judul', 'penulis',
   'tahun', 'jenis', 'kategori', 'kata_kunci', 'abstrak', 'file_id', 'nama_file', 'status', 'catatan_admin', 'id_koleksi'];
+var KOLOM_STATISTIK = ['tanggal', 'sesi', 'pengunjung_unik', 'pembukaan', 'unduhan', 'pengunjung_ids', 'karya_json'];
 var KOLOM_PENGELOLA = ['email', 'nama', 'status'];
 var MAKS_PDF_BYTE = 12 * 1024 * 1024;
 var MAKS_ANTREAN_ANGGOTA = 5;
@@ -89,6 +91,8 @@ function siapkanSheet() {
   str.getRange(2, KOLOM_SETORAN.indexOf('status') + 1, str.getMaxRows() - 1, 1)
     .setDataValidation(daftar_(['Menunggu', 'Disetujui', 'Ditolak']));
 
+  ambilAtauBuat_(ss, SHEET.STATISTIK, KOLOM_STATISTIK);
+
   var pgl = ambilAtauBuat_(ss, SHEET.PENGELOLA, KOLOM_PENGELOLA);
   pgl.getRange(2, 3, pgl.getMaxRows() - 1, 1)
     .setDataValidation(daftar_(['Aktif', 'Nonaktif']));
@@ -150,6 +154,7 @@ function doPost(e) {
     var aksi = String(req.aksi || '');
     var cfg = bacaPengaturan_();
 
+    if (aksi === 'catat_aktivitas') return responJson_(apiCatatAktivitas_(req));
     if (aksi === 'status_anggota') return responJson_(apiStatusAnggota_(req, cfg));
     if (aksi === 'daftar_anggota') return responJson_(apiDaftarAnggota_(req, cfg));
     if (aksi === 'daftar_setoran_saya') return responJson_(apiDaftarSetoranSaya_(req, cfg));
@@ -161,6 +166,10 @@ function doPost(e) {
     if (aksi === 'ringkasan_pengelola') return responJson_(apiRingkasanPengelola_(admin, cfg));
     if (aksi === 'ubah_status_anggota') return responJson_(apiUbahStatusAnggota_(req, cfg));
     if (aksi === 'proses_setoran') return responJson_(apiProsesSetoran_(req, cfg));
+    if (aksi === 'daftar_file_drive') return responJson_(apiDaftarFileDrive_(cfg));
+    if (aksi === 'unggah_pdf_pengelola') return responJson_(apiUnggahPdfPengelola_(req, cfg));
+    if (aksi === 'simpan_kategori') return responJson_(apiSimpanKategori_(req));
+    if (aksi === 'laporan_statistik') return responJson_(apiLaporanStatistik_(req));
     if (aksi === 'simpan_koleksi') return responJson_(apiSimpanKoleksi_(req));
     if (aksi === 'hapus_koleksi') return responJson_(apiHapusKoleksi_(req));
     if (aksi === 'terbitkan_katalog') return responJson_(apiTerbitkanKatalog_(cfg));
@@ -506,6 +515,136 @@ function apiTerbitkanKatalog_(cfg) {
     dilewati: hasil.dilewati,
     pesan: hasil.katalog.koleksi.length + ' dokumen diterbitkan ke GitHub. Website terbarui dalam 1 sampai 2 menit.'
   };
+}
+
+// --- API Drive Picker, Upload Pengelola, Kategori, & Statistik ---
+
+function apiDaftarFileDrive_(cfg) {
+  if (!cfg.folder_koleksi_id) throw new Error('folder_koleksi_id belum diisi di tab Pengaturan.');
+  var ss = SpreadsheetApp.getActive();
+  var shKol = ss.getSheetByName(SHEET.KOLEKSI);
+  var terpakai = {};
+  if (shKol && shKol.getLastRow() >= 2) {
+    var raw = shKol.getDataRange().getValues();
+    var idx = indeksKolom_(raw.shift(), KOLOM_KOLEKSI);
+    raw.forEach(function (r) {
+      var fid = ambilFileId_(r[idx.link_file]);
+      if (fid) terpakai[fid] = String(r[idx.id] || 'terdaftar');
+    });
+  }
+  var q = "'" + cfg.folder_koleksi_id.replace(/'/g, '') + "' in parents and trashed = false and mimeType = 'application/pdf'";
+  var res = Drive.Files.list({
+    q: q,
+    orderBy: 'modifiedTime desc',
+    pageSize: 100,
+    fields: 'files(id,name,size,modifiedTime)',
+    supportsAllDrives: true,
+    includeItemsFromAllDrives: true
+  });
+  var files = (res.files || []).map(function (f) {
+    return {
+      id: f.id,
+      nama: f.name,
+      ukuran: Number(f.size) || 0,
+      tgl: String(f.modifiedTime || '').slice(0, 10),
+      link: 'https://drive.google.com/file/d/' + f.id + '/view',
+      kode_koleksi: terpakai[f.id] || ''
+    };
+  });
+  return { ok: true, files: files };
+}
+
+function apiUnggahPdfPengelola_(req, cfg) {
+  if (!cfg.folder_koleksi_id) throw new Error('folder_koleksi_id belum diisi di tab Pengaturan.');
+  var d = validasiPdfBiner_(req.pdf_base64, req.nama_file);
+  var blob = Utilities.newBlob(d.bytes, 'application/pdf', d.nama_file);
+  var file = DriveApp.getFolderById(cfg.folder_koleksi_id).createFile(blob);
+  try { file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (e) {}
+  return {
+    ok: true,
+    id: file.getId(),
+    nama: file.getName(),
+    link: 'https://drive.google.com/file/d/' + file.getId() + '/view'
+  };
+}
+
+function apiSimpanKategori_(req) {
+  var jenis = bersihkanDaftarTeks_(req.jenis || []);
+  var kategori = bersihkanDaftarTeks_(req.kategori || []);
+  if (!jenis.length) throw new Error('Minimal harus ada 1 jenis dokumen.');
+  if (!kategori.length) throw new Error('Minimal harus ada 1 kategori.');
+
+  var ss = SpreadsheetApp.getActive();
+  var sh = ambilAtauBuat_(ss, SHEET.KATEGORI, ['jenis', 'kategori']);
+  var maks = Math.max(jenis.length, kategori.length);
+  var baris = [];
+  for (var i = 0; i < maks; i++) baris.push([jenis[i] || '', kategori[i] || '']);
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).clearContent();
+  sh.getRange(2, 1, baris.length, 2).setValues(baris);
+  return { ok: true, opsi: { jenis: jenis, kategori: kategori } };
+}
+
+function apiCatatAktivitas_(req) {
+  var tipe = String(req.tipe || '').trim();
+  if (['sesi', 'buka', 'unduh'].indexOf(tipe) < 0) return { ok: true, diabaikan: true };
+  var visitor = String(req.visitor || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 24);
+  var docId = String(req.doc_id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 32);
+  var tgl = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd');
+
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(4000)) return { ok: true, sibuk: true };
+  try {
+    var ss = SpreadsheetApp.getActive();
+    var sh = ambilAtauBuat_(ss, SHEET.STATISTIK, KOLOM_STATISTIK);
+    var last = sh.getLastRow();
+    var barisNo = -1, cur = null;
+    if (last >= 2) {
+      var tanggalList = sh.getRange(2, 1, last - 1, 1).getValues();
+      for (var i = tanggalList.length - 1; i >= 0; i--) {
+        var v = tanggalList[i][0];
+        var s = v instanceof Date ? Utilities.formatDate(v, 'Asia/Jakarta', 'yyyy-MM-dd') : String(v || '').slice(0, 10);
+        if (s === tgl) { barisNo = i + 2; break; }
+      }
+    }
+    if (barisNo > 0) {
+      cur = sh.getRange(barisNo, 1, 1, KOLOM_STATISTIK.length).getValues()[0];
+    } else {
+      cur = [tgl, 0, 0, 0, 0, '', '{}'];
+    }
+    var hasil = perbaruiBarisStatistik_(cur, tipe, visitor, docId);
+    if (barisNo > 0) sh.getRange(barisNo, 1, 1, KOLOM_STATISTIK.length).setValues([hasil]);
+    else sh.appendRow(hasil);
+    return { ok: true };
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function apiLaporanStatistik_(req) {
+  var ss = SpreadsheetApp.getActive();
+  var sh = ss.getSheetByName(SHEET.STATISTIK);
+  var raw = (sh && sh.getLastRow() >= 2) ? sh.getDataRange().getValues().slice(1) : [];
+  var baris = raw.map(function (r) {
+    var v = r[0];
+    var t = v instanceof Date ? Utilities.formatDate(v, 'Asia/Jakarta', 'yyyy-MM-dd') : String(v || '').slice(0, 10);
+    return [t, Number(r[1]) || 0, Number(r[2]) || 0, Number(r[3]) || 0, Number(r[4]) || 0, String(r[5] || ''), String(r[6] || '{}')];
+  }).filter(function (r) { return /^\d{4}-\d{2}-\d{2}$/.test(r[0]); });
+
+  var judulMap = {};
+  var shKol = ss.getSheetByName(SHEET.KOLEKSI);
+  if (shKol && shKol.getLastRow() >= 2) {
+    var kRaw = shKol.getDataRange().getValues();
+    var kIdx = indeksKolom_(kRaw.shift(), KOLOM_KOLEKSI);
+    kRaw.forEach(function (r) {
+      if (r[kIdx.id]) judulMap[String(r[kIdx.id])] = { judul: String(r[kIdx.judul] || ''), jenis: String(r[kIdx.jenis] || '') };
+    });
+  }
+
+  var hariIni = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'yyyy-MM-dd');
+  var lap = susunLaporanStatistik_(baris, String(req.periode || 'tahun_ini'), hariIni, req.dari, req.sampai, judulMap);
+  lap.ok = true;
+  lap.waktu_cetak = Utilities.formatDate(new Date(), 'Asia/Jakarta', 'dd MMM yyyy HH:mm:ss');
+  return lap;
 }
 
 // ---------- Terbitkan katalog (dipakai menu Sheets & API Pengelola) ----------
@@ -890,14 +1029,8 @@ function validasiKoleksiInput_(d) {
   };
 }
 
-function validasiSetoranInput_(d) {
-  var judul = String(d.judul || '').trim().slice(0, 240);
-  if (!judul) throw new Error('Judul dokumen wajib diisi.');
-  var jenis = String(d.jenis || '').trim();
-  if (!jenis) throw new Error('Jenis dokumen wajib dipilih.');
-  var th = d.tahun ? Number(d.tahun) : new Date().getFullYear();
-  if (th < 1900 || th > 2100) throw new Error('Tahun terbit tidak masuk akal.');
-  var b64 = String(d.pdf_base64 || '').replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
+function validasiPdfBiner_(pdfBase64, namaFile) {
+  var b64 = String(pdfBase64 || '').replace(/^data:[^;]+;base64,/, '').replace(/\s+/g, '');
   if (!b64) throw new Error('File PDF wajib dilampirkan.');
   if (b64.length > Math.ceil(MAKS_PDF_BYTE * 4 / 3) + 16) {
     throw new Error('Ukuran file PDF melebihi batas maksimal 12 MB.');
@@ -907,8 +1040,19 @@ function validasiSetoranInput_(d) {
   if (bytes.length < 5 || bytes[0] !== 37 || bytes[1] !== 80 || bytes[2] !== 68 || bytes[3] !== 70 || bytes[4] !== 45) {
     throw new Error('File bukan PDF yang valid. Pastikan mengunggah berkas berekstensi .pdf asli.');
   }
-  var namaBersih = String(d.nama_file || 'dokumen.pdf').replace(/[^A-Za-z0-9._ -]/g, '').trim() || 'dokumen.pdf';
+  var namaBersih = String(namaFile || 'dokumen.pdf').replace(/[^A-Za-z0-9._ -]/g, '').trim() || 'dokumen.pdf';
   if (!/\.pdf$/i.test(namaBersih)) namaBersih += '.pdf';
+  return { bytes: bytes, nama_file: namaBersih.slice(0, 120) };
+}
+
+function validasiSetoranInput_(d) {
+  var judul = String(d.judul || '').trim().slice(0, 240);
+  if (!judul) throw new Error('Judul dokumen wajib diisi.');
+  var jenis = String(d.jenis || '').trim();
+  if (!jenis) throw new Error('Jenis dokumen wajib dipilih.');
+  var th = d.tahun ? Number(d.tahun) : new Date().getFullYear();
+  if (th < 1900 || th > 2100) throw new Error('Tahun terbit tidak masuk akal.');
+  var pdf = validasiPdfBiner_(d.pdf_base64, d.nama_file);
   return {
     judul: judul,
     penulis: String(d.penulis || '').trim().slice(0, 200),
@@ -917,8 +1061,115 @@ function validasiSetoranInput_(d) {
     kategori: String(d.kategori || '').trim(),
     kata_kunci: String(d.kata_kunci || '').trim().slice(0, 200),
     abstrak: String(d.abstrak || '').trim().slice(0, 3000),
-    nama_file: namaBersih.slice(0, 120),
-    bytes: bytes
+    nama_file: pdf.nama_file,
+    bytes: pdf.bytes
+  };
+}
+
+function bersihkanDaftarTeks_(arr) {
+  var lihat = {}, hasil = [];
+  (Array.isArray(arr) ? arr : []).forEach(function (x) {
+    var s = String(x || '').trim().slice(0, 80);
+    if (!s) return;
+    var k = s.toLowerCase();
+    if (!lihat[k]) { lihat[k] = true; hasil.push(s); }
+  });
+  return hasil;
+}
+
+/** Murni (tanpa layanan Google) supaya bisa diuji di luar Apps Script. */
+function perbaruiBarisStatistik_(cur, tipe, visitor, docId) {
+  var tgl = String(cur[0]);
+  var sesi = Number(cur[1]) || 0;
+  var unik = Number(cur[2]) || 0;
+  var buka = Number(cur[3]) || 0;
+  var unduh = Number(cur[4]) || 0;
+  var ids = String(cur[5] || '').split(',').filter(Boolean);
+  var karya = {};
+  try { karya = JSON.parse(String(cur[6] || '{}')) || {}; } catch (e) { karya = {}; }
+
+  if (tipe === 'sesi') {
+    sesi++;
+    if (visitor && ids.indexOf(visitor) < 0) {
+      // Simpan maks 1200 ID per hari agar sel Google Sheets tidak melebihi batas 50.000 karakter.
+      if (ids.length < 1200) ids.push(visitor);
+      unik++;
+    }
+  } else if (tipe === 'buka') {
+    buka++;
+    if (docId) karya[docId] = (Number(karya[docId]) || 0) + 1;
+  } else if (tipe === 'unduh') {
+    unduh++;
+  }
+  return [tgl, sesi, unik, buka, unduh, ids.join(','), JSON.stringify(karya)];
+}
+
+function susunLaporanStatistik_(baris, periode, hariIni, dariIn, sampaiIn, judulMap) {
+  var tahun = hariIni.slice(0, 4);
+  var bulan = hariIni.slice(0, 7);
+  var dari = tahun + '-01-01', sampai = hariIni, label = 'Tahun Ini (' + tahun + ')';
+
+  if (periode === 'bulan_ini') {
+    dari = bulan + '-01';
+    label = 'Bulan Ini (' + bulan + ')';
+  } else if (periode === '30_hari') {
+    var dt = new Date(hariIni + 'T00:00:00Z');
+    dt.setUTCDate(dt.getUTCDate() - 29);
+    dari = dt.toISOString().slice(0, 10);
+    label = '30 Hari Terakhir (' + dari + ' s.d. ' + sampai + ')';
+  } else if (periode === 'rentang' && /^\d{4}-\d{2}-\d{2}$/.test(String(dariIn || '')) && /^\d{4}-\d{2}-\d{2}$/.test(String(sampaiIn || ''))) {
+    dari = String(dariIn);
+    sampai = String(sampaiIn);
+    if (dari > sampai) { var tmp = dari; dari = sampai; sampai = tmp; }
+    label = dari + ' s.d. ' + sampai;
+  }
+
+  var peta = {};
+  baris.forEach(function (r) { peta[r[0]] = r; });
+
+  var harian = [];
+  var totalSesi = 0, totalBuka = 0, totalUnduh = 0, totalUnikFallback = 0;
+  var unikSet = {}, karyaTotal = {};
+
+  var cur = new Date(dari + 'T00:00:00Z');
+  var akhir = new Date(sampai + 'T00:00:00Z');
+  var batasHari = 0;
+  while (cur <= akhir && batasHari < 400) {
+    var k = cur.toISOString().slice(0, 10);
+    var r = peta[k];
+    var s = r ? r[1] : 0, u = r ? r[2] : 0, b = r ? r[3] : 0, d = r ? r[4] : 0;
+    totalSesi += s; totalBuka += b; totalUnduh += d; totalUnikFallback += u;
+    if (r && r[5]) r[5].split(',').filter(Boolean).forEach(function (id) { unikSet[id] = true; });
+    if (r && r[6]) {
+      try {
+        var obj = JSON.parse(r[6]) || {};
+        Object.keys(obj).forEach(function (id) { karyaTotal[id] = (karyaTotal[id] || 0) + (Number(obj[id]) || 0); });
+      } catch (e) {}
+    }
+    harian.push({ tanggal: k, sesi: s, pengunjung_unik: u, pembukaan: b, unduhan: d });
+    cur.setUTCDate(cur.getUTCDate() + 1);
+    batasHari++;
+  }
+
+  var unikUnik = Object.keys(unikSet).length;
+  var topKarya = Object.keys(karyaTotal).map(function (id) {
+    var info = (judulMap && judulMap[id]) || {};
+    return { id: id, judul: info.judul || id, jenis: info.jenis || '', pembukaan: karyaTotal[id] };
+  }).sort(function (a, b) { return b.pembukaan - a.pembukaan; }).slice(0, 15);
+
+  return {
+    periode: periode,
+    label_periode: label,
+    dari: dari,
+    sampai: sampai,
+    ringkasan: {
+      sesi: totalSesi,
+      pengunjung_unik: Math.max(unikUnik, totalUnikFallback > 0 && unikUnik === 0 ? totalUnikFallback : unikUnik),
+      pembukaan: totalBuka,
+      unduhan: totalUnduh
+    },
+    harian: harian,
+    top_karya: topKarya
   };
 }
 

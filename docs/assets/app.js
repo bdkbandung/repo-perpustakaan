@@ -283,13 +283,13 @@ if (typeof document !== 'undefined') {
           </div>
           <p class="catatan">${it.file.startsWith('CONTOH_')
             ? 'Tautan langsung ke Google Drive akan muncul otomatis setelah dokumen asli diterbitkan.'
-            : `<a href="${drive}" target="_blank" rel="noopener">Buka di Google Drive</a> jika tampilan di atas kosong.`}</p>
+            : `<a href="${drive}" target="_blank" rel="noopener" data-unduh-id="${e(it.id)}">Buka di Google Drive</a> jika tampilan di atas kosong.`}</p>
         </section>
         ${terkait.length ? `<section class="blok"><h2>Dokumen lain di ${e(it.kategori)}</h2><ol class="daftar">${terkait.map(baris).join('')}</ol></section>` : ''}
       </article>`;
   }
 
-  function bukaPembaca() {
+  function bukaPembaca(docId) {
     const b = $('.bingkai');
     if (b.dataset.file.startsWith('CONTOH_')) {
       b.innerHTML = `<div class="kosong" style="padding:1.5rem;text-align:center"><p><strong>Pratinjau contoh.</strong></p>
@@ -297,6 +297,7 @@ if (typeof document !== 'undefined') {
     } else if (!b.querySelector('iframe')) {
       b.innerHTML = `<iframe src="https://drive.google.com/file/d/${encodeURIComponent(b.dataset.file)}/preview"
         title="Pratinjau dokumen" width="800" height="1000" allow="autoplay" loading="lazy"></iframe>`;
+      if (window.Portal) window.Portal.catatAktivitas(K, 'unduh', docId || '');
     }
     $('#pembaca').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
   }
@@ -309,12 +310,13 @@ if (typeof document !== 'undefined') {
       beranda,
       jelajah: () => jelajah(r.p),
       koleksi: () => detail(r.id),
+      panduan: () => window.Panduan.renderPanduan(K),
       anggota: () => P.renderAnggota(K, baris),
       tentang: () => P.renderAnggota(K, baris),
       pengelola: () => P.renderPengelola(K),
     }[r.halaman];
     const pita = K.contoh
-      ? '<div class="pita-contoh" role="note"><div class="wadah"><p><strong>Data contoh.</strong> Daftar ini hanya contoh tampilan dan akan terganti otomatis saat pustakawan menerbitkan katalog dari Google Sheets.</p></div></div>'
+      ? '<div class="pita-contoh non-cetak" role="note"><div class="wadah"><p><strong>Data contoh.</strong> Daftar ini hanya contoh tampilan dan akan terganti otomatis saat pustakawan menerbitkan katalog dari Google Sheets.</p></div></div>'
       : '';
     main.innerHTML = pita + (html ? html() : `<div class="wadah blok"><div class="kosong"><h1>Halaman tidak ada</h1>
       <p>Alamat ini tidak dikenali.</p><a class="tombol" href="#/">Kembali ke beranda</a></div></div>`);
@@ -325,6 +327,7 @@ if (typeof document !== 'undefined') {
       aktif ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current');
     });
     if (r.halaman === 'jelajah') isiHasil();
+    if (r.halaman === 'koleksi' && r.id && P) P.catatAktivitas(K, 'buka', r.id);
     if (r.halaman === 'anggota' || r.halaman === 'tentang' || r.halaman === 'pengelola') {
       P.pasangGis(K, tampilkan, toast);
       if (r.halaman === 'anggota' || r.halaman === 'tentang') P.muatSetoranAnggota(K, tampilkan);
@@ -356,11 +359,13 @@ if (typeof document !== 'undefined') {
     isiHasil();
   });
   main.addEventListener('click', (ev) => {
+    const tautanUnduh = ev.target.closest('a[data-unduh-id]');
+    if (tautanUnduh && window.Portal) window.Portal.catatAktivitas(K, 'unduh', tautanUnduh.dataset.unduhId);
     const b = ev.target.closest('[data-aksi]');
     if (!b || b.tagName !== 'BUTTON') return;
     if (b.dataset.aksi === 'ulang') return muat();
     const it = K.koleksi.find((x) => x.id === bacaRute(location.hash).id);
-    if (b.dataset.aksi === 'baca') bukaPembaca();
+    if (b.dataset.aksi === 'baca') bukaPembaca(it ? it.id : '');
     if (b.dataset.aksi === 'markah' && it && window.Portal) {
       const tersimpan = window.Portal.toggleMarkah(it.id);
       b.setAttribute('aria-pressed', tersimpan ? 'true' : 'false');
@@ -371,6 +376,7 @@ if (typeof document !== 'undefined') {
     if (b.dataset.aksi === 'tautan') salin(location.href, 'Tautan disalin');
   });
   if (window.Portal) window.Portal.tanganiAksi(main, () => K, tampilkan, toast);
+  if (window.Panduan) window.Panduan.tanganiAksi(main, tampilkan, toast);
 
   const tombolTema = $('.tombol-tema');
   const labelTema = () => tombolTema.setAttribute('aria-label',
@@ -401,6 +407,7 @@ if (typeof document !== 'undefined') {
     });
     $('.kaki-info').innerHTML = `Katalog diperbarui ${e(tglID(K.diperbarui))}` +
       (K.situs.email_kontak ? ` · <a href="mailto:${e(K.situs.email_kontak)}">${e(K.situs.email_kontak)}</a>` : '');
+    if (window.Portal) window.Portal.catatAktivitas(K, 'sesi');
     tampilkan();
   }
 
