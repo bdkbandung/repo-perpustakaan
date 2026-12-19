@@ -166,6 +166,16 @@
   let filterLaporan = { periode: 'tahun_ini', dari: '', sampai: '', hanyaAktif: false };
   let hasilIzin = null;
   let konfirmHapus = '';
+  let modeAlatKoleksi = '';
+  let imporState = {
+    sumber: '', nama_sheet: '', peta: null,
+    bawaan: { status: 'Terbit', tahun: new Date().getFullYear(), jenis: '', kategori: '' },
+    pratinjau: null, hasil: null, sibuk: false
+  };
+  let multiState = {
+    bawaan: { status: 'Terbit', tahun: new Date().getFullYear(), jenis: '', kategori: '' },
+    antrean: [], jalan: false, progres: ''
+  };
 
   function resetStateAdmin() {
     dataAdmin = null;
@@ -178,6 +188,16 @@
     hasilIzin = null;
     konfirmHapus = '';
     cariKoleksiAdmin = '';
+    modeAlatKoleksi = '';
+    imporState = {
+      sumber: '', nama_sheet: '', peta: null,
+      bawaan: { status: 'Terbit', tahun: new Date().getFullYear(), jenis: '', kategori: '' },
+      pratinjau: null, hasil: null, sibuk: false
+    };
+    multiState = {
+      bawaan: { status: 'Terbit', tahun: new Date().getFullYear(), jenis: '', kategori: '' },
+      antrean: [], jalan: false, progres: ''
+    };
   }
 
   // ---------- Halaman Anggota (#/anggota) ----------
@@ -460,14 +480,191 @@
       const daftar = dataAdmin.koleksi.filter((d) => !q ||
         `${d.id} ${d.judul} ${d.penulis} ${d.jenis} ${d.kategori}`.toLowerCase().includes(q));
       const d = editDok;
+      const opsiJenis = (dataAdmin.opsi && dataAdmin.opsi.jenis) || OPSI_BAWAAN.jenis;
+      const opsiKat = (dataAdmin.opsi && dataAdmin.opsi.kategori) || OPSI_BAWAAN.kategori;
+      const blokImpor = modeAlatKoleksi === 'impor' ? (() => {
+        const pr = imporState.pratinjau;
+        const bw = imporState.bawaan;
+        const bidang = [
+          ['judul', 'Judul dokumen (wajib)'],
+          ['link_file', 'Tautan / Upload PDF Drive'],
+          ['penulis', 'Penulis'],
+          ['tahun', 'Tahun terbit'],
+          ['jenis', 'Jenis dokumen'],
+          ['kategori', 'Kategori topik'],
+          ['kata_kunci', 'Kata kunci'],
+          ['abstrak', 'Abstrak']
+        ];
+        return `<section class="panel-form form-portal">
+          <div class="portal-kepala">
+            <div>
+              <h3>Impor Batch dari Google Form / Google Sheets</h3>
+              <p class="catatan">Tempel tautan Google Sheets hasil Google Form (pastikan sudah dibagikan minimal Viewer ke akun perpustakaan). PDF otomatis dipindah atau disalin ke folder Koleksi PDF (Dibatasi).</p>
+            </div>
+            <button class="tombol kecil" type="button" data-portal="tutup-alat-koleksi">Tutup</button>
+          </div>
+          <form class="form-portal" data-portal="pratinjau-impor">
+            <div class="grid-form">
+              <div class="medan penuh"><label for="imp-sumber">Tautan atau ID Google Sheets</label>
+                <input id="imp-sumber" name="sumber" required value="${e(imporState.sumber)}" placeholder="https://docs.google.com/spreadsheets/d/..."></div>
+              <div class="medan"><label for="imp-status">Status bawaan hasil impor</label>
+                <select id="imp-status" name="status">
+                  <option value="Terbit"${bw.status !== 'Draft' ? ' selected' : ''}>Terbit (siap tayang saat Terbitkan katalog)</option>
+                  <option value="Draft"${bw.status === 'Draft' ? ' selected' : ''}>Draft (periksa dulu di Sheets/web)</option>
+                </select></div>
+              <div class="medan"><label for="imp-tahun">Tahun bawaan (bila kolom tahun kosong)</label>
+                <input id="imp-tahun" name="tahun" type="number" min="1900" max="2100" value="${e(bw.tahun)}"></div>
+              <div class="medan"><label for="imp-jenis">Jenis bawaan</label>
+                <select id="imp-jenis" name="jenis"><option value="">Ikuti isi Sheet</option>
+                ${opsiJenis.map((o) => `<option${bw.jenis === o ? ' selected' : ''}>${e(o)}</option>`).join('')}</select></div>
+              <div class="medan"><label for="imp-kat">Kategori bawaan</label>
+                <select id="imp-kat" name="kategori"><option value="">Ikuti isi Sheet</option>
+                ${opsiKat.map((o) => `<option${bw.kategori === o ? ' selected' : ''}>${e(o)}</option>`).join('')}</select></div>
+            </div>
+            <div class="aksi">
+              <button class="tombol utama" type="submit"${imporState.sibuk ? ' disabled' : ''}>${imporState.sibuk ? 'Memproses...' : 'Baca & pratinjau'}</button>
+            </div>
+          </form>
+          ${pr ? `<div class="kotak-pratinjau">
+            <div class="portal-kepala">
+              <div>
+                <strong>${e(pr.nama_spreadsheet)}</strong>
+                <p class="catatan">Tab aktif: ${e(pr.sheet_aktif)} · Total ${pr.ringkasan.total} baris</p>
+              </div>
+              ${pr.sheets.length > 1 ? `<div class="medan-inline">
+                <label for="imp-sheet">Pilih tab Sheet</label>
+                <select id="imp-sheet" data-portal="ganti-sheet-impor">
+                  ${pr.sheets.map((nm) => `<option value="${e(nm)}"${nm === pr.sheet_aktif ? ' selected' : ''}>${e(nm)}</option>`).join('')}
+                </select>
+              </div>` : ''}
+            </div>
+            <div class="ringkas-batch">
+              <span class="lencana st-aktif">Siap diimpor: ${pr.ringkasan.siap}</span>
+              <span class="lencana st-netral">Duplikat dilewati: ${pr.ringkasan.duplikat}</span>
+              <span class="lencana st-tunggu">Tidak lengkap: ${pr.ringkasan.tidak_lengkap}</span>
+            </div>
+            <details class="skenario-item">
+              <summary>Sesuaikan pemetaan kolom (deteksi otomatis)</summary>
+              <div class="grid-form" style="padding-bottom:.85rem">
+                ${bidang.map(([k, lbl]) => `
+                  <div class="medan"><label for="peta-${k}">${lbl}</label>
+                    <select id="peta-${k}" data-portal="ubah-peta-impor" data-bidang="${k}">
+                      <option value="-1">Tidak dipakai / pakai bawaan</option>
+                      ${pr.headers.map((h, i) => `<option value="${i}"${pr.peta[k] === i ? ' selected' : ''}>Kolom ${i + 1}: ${e(h)}</option>`).join('')}
+                    </select></div>`).join('')}
+              </div>
+              <div class="aksi" style="padding-bottom:.85rem">
+                <button class="tombol kecil" type="button" data-portal="ulang-pratinjau-impor"${imporState.sibuk ? ' disabled' : ''}>Perbarui pratinjau dengan pemetaan ini</button>
+              </div>
+            </details>
+            ${pr.contoh && pr.contoh.length ? `<div class="tabel-gulir"><table class="tabel">
+              <thead><tr><th>Baris</th><th>Judul &amp; Penulis</th><th>Tahun &amp; Jenis</th><th>Hasil cek</th></tr></thead>
+              <tbody>${pr.contoh.map((it) => `
+                <tr>
+                  <td>${it.baris}</td>
+                  <td><strong>${e(it.judul || '(tanpa judul)')}</strong><br><span class="catatan">${e(it.penulis || '-')}</span></td>
+                  <td>${e(it.tahun || '-')}<br><span class="catatan">${e(it.jenis || '-')}</span></td>
+                  <td>${it.status_impor === 'siap'
+                    ? '<span class="lencana st-aktif">Siap</span>'
+                    : it.status_impor === 'duplikat'
+                      ? `<span class="lencana st-netral">Duplikat</span><br><span class="catatan">${e(it.alasan)}</span>`
+                      : `<span class="lencana st-tunggu">Lewati</span><br><span class="catatan">${e(it.alasan)}</span>`}</td>
+                </tr>`).join('')}</tbody>
+            </table></div>` : ''}
+            <div class="aksi">
+              <button class="tombol utama" type="button" data-portal="jalankan-impor"${imporState.sibuk || !pr.ringkasan.siap ? ' disabled' : ''}>
+                ${imporState.sibuk ? 'Mengimpor ke Koleksi...' : `Impor ${Math.min(pr.ringkasan.siap, 50)} dokumen ke Koleksi${pr.ringkasan.siap > 50 ? ' (batch pertama)' : ''}`}
+              </button>
+            </div>
+          </div>` : ''}
+          ${imporState.hasil ? `<div class="info-kotak">
+            <p><strong>Hasil impor batch:</strong> ${imporState.hasil.berhasil} berhasil masuk ke Koleksi, ${imporState.hasil.duplikat} duplikat dilewati, ${imporState.hasil.tidak_lengkap} tidak lengkap${imporState.hasil.gagal ? ', ' + imporState.hasil.gagal + ' gagal akses file' : ''}.${imporState.hasil.sisa ? ` Masih ada ${imporState.hasil.sisa} baris siap lagi, klik Impor sekali lagi untuk melanjutkan.` : ' Klik Terbitkan katalog ke website agar tampil ke pengunjung.'}</p>
+            ${imporState.hasil.rincian_gagal && imporState.hasil.rincian_gagal.length
+              ? `<ul>${imporState.hasil.rincian_gagal.map((g) => `<li>${e(g)}</li>`).join('')}</ul>` : ''}
+          </div>` : ''}
+        </section>`;
+      })() : '';
+
+      const blokMulti = modeAlatKoleksi === 'multi' ? (() => {
+        const bw = multiState.bawaan;
+        const siapJml = multiState.antrean.filter((x) => x.status === 'siap' || x.status === 'gagal').length;
+        return `<section class="panel-form form-portal">
+          <div class="portal-kepala">
+            <div>
+              <h3>Upload banyak PDF sekaligus</h3>
+              <p class="catatan">Atur nilai bawaan sekali, pilih beberapa file PDF (maks 12 MB/file), sesuaikan judul/penulis bila perlu, lalu unggah berurutan ke folder Koleksi PDF.</p>
+            </div>
+            <button class="tombol kecil" type="button" data-portal="tutup-alat-koleksi"${multiState.jalan ? ' disabled' : ''}>Tutup</button>
+          </div>
+          <div class="grid-form">
+            <div class="medan"><label for="m-status">Status dokumen</label>
+              <select id="m-status" data-portal="ubah-bawaan-multi" data-k="status"${multiState.jalan ? ' disabled' : ''}>
+                <option value="Terbit"${bw.status !== 'Draft' ? ' selected' : ''}>Terbit</option>
+                <option value="Draft"${bw.status === 'Draft' ? ' selected' : ''}>Draft</option>
+              </select></div>
+            <div class="medan"><label for="m-tahun">Tahun terbit bawaan</label>
+              <input id="m-tahun" type="number" min="1900" max="2100" value="${e(bw.tahun)}" data-portal="ubah-bawaan-multi" data-k="tahun"${multiState.jalan ? ' disabled' : ''}></div>
+            <div class="medan"><label for="m-jenis">Jenis dokumen</label>
+              <select id="m-jenis" data-portal="ubah-bawaan-multi" data-k="jenis"${multiState.jalan ? ' disabled' : ''}>
+                <option value="">Pilih jenis</option>
+                ${opsiJenis.map((o) => `<option${bw.jenis === o ? ' selected' : ''}>${e(o)}</option>`).join('')}
+              </select></div>
+            <div class="medan"><label for="m-kat">Kategori topik</label>
+              <select id="m-kat" data-portal="ubah-bawaan-multi" data-k="kategori"${multiState.jalan ? ' disabled' : ''}>
+                <option value="">Pilih kategori</option>
+                ${opsiKat.map((o) => `<option${bw.kategori === o ? ' selected' : ''}>${e(o)}</option>`).join('')}
+              </select></div>
+          </div>
+          <div class="alat-drive">
+            <label class="tombol">
+              <span>Pilih file PDF (bisa pilih banyak sekaligus)</span>
+              <input type="file" accept="application/pdf,.pdf" multiple data-portal="pilih-multi-pdf" hidden${multiState.jalan ? ' disabled' : ''}>
+            </label>
+            ${multiState.antrean.length && !multiState.jalan ? '<button class="tombol kecil" type="button" data-portal="bersih-multi-pdf">Bersihkan daftar</button>' : ''}
+          </div>
+          ${multiState.progres ? `<p class="catatan" aria-live="polite"><strong>${e(multiState.progres)}</strong></p>` : ''}
+          ${multiState.antrean.length ? `<div class="tabel-gulir"><table class="tabel">
+            <thead><tr><th>File &amp; Judul dokumen</th><th>Penulis (opsional)</th><th>Status</th><th></th></tr></thead>
+            <tbody>${multiState.antrean.map((it, i) => `
+              <tr>
+                <td>
+                  <input type="text" value="${e(it.judul)}" aria-label="Judul untuk ${e(it.nama)}" data-portal="edit-multi-item" data-idx="${i}" data-k="judul"${multiState.jalan || it.status === 'ok' ? ' disabled' : ''}>
+                  <span class="catatan">${e(it.nama)} · ${e(formatUkuran(it.file.size))}</span>
+                </td>
+                <td>
+                  <input type="text" value="${e(it.penulis)}" aria-label="Penulis untuk ${e(it.nama)}" placeholder="Nama penulis" data-portal="edit-multi-item" data-idx="${i}" data-k="penulis"${multiState.jalan || it.status === 'ok' ? ' disabled' : ''}>
+                </td>
+                <td>
+                  ${it.status === 'ok' ? '<span class="lencana st-aktif">Tersimpan</span>'
+                    : it.status === 'proses' ? '<span class="lencana st-tunggu">Mengunggah...</span>'
+                    : it.status === 'gagal' ? `<span class="lencana st-mati">Gagal</span><br><span class="catatan">${e(it.pesan)}</span>`
+                    : '<span class="lencana st-netral">Siap</span>'}
+                </td>
+                <td>${!multiState.jalan && it.status !== 'ok' ? `<button class="tombol kecil" type="button" data-portal="hapus-multi-item" data-idx="${i}">Hapus</button>` : ''}</td>
+              </tr>`).join('')}</tbody>
+          </table></div>
+          <div class="aksi">
+            <button class="tombol utama" type="button" data-portal="mulai-multi-upload"${multiState.jalan || !siapJml ? ' disabled' : ''}>
+              ${multiState.jalan ? 'Sedang mengunggah...' : `Unggah & simpan ${siapJml} dokumen`}
+            </button>
+          </div>` : ''}
+        </section>`;
+      })() : '';
+
       isiTab = `
         <div class="baris-alat">
           <div class="medan-inline lebar">
             <label for="cari-kol-admin">Cari koleksi</label>
             <input id="cari-kol-admin" type="search" value="${e(cariKoleksiAdmin)}" data-portal="cari-koleksi" placeholder="Kode, judul, penulis">
           </div>
-          <button class="tombol utama" type="button" data-portal="tambah-dok">${d ? 'Tutup formulir' : 'Tambah dokumen'}</button>
+          <div class="aksi">
+            <button class="tombol utama" type="button" data-portal="tambah-dok">${d ? 'Tutup formulir' : 'Tambah dokumen'}</button>
+            <button class="tombol" type="button" data-portal="buka-multi-upload">${modeAlatKoleksi === 'multi' ? 'Tutup multi-upload' : 'Upload banyak PDF'}</button>
+            <button class="tombol" type="button" data-portal="buka-impor-sheet">${modeAlatKoleksi === 'impor' ? 'Tutup impor Sheet' : 'Impor Google Form / Sheets'}</button>
+          </div>
         </div>
+        ${blokImpor}
+        ${blokMulti}
         ${d ? `<form class="form-portal panel-form" data-portal="simpan-dok">
           <h3>${d.id ? 'Ubah dokumen ' + e(d.id) : 'Tambah dokumen baru'}</h3>
           <input type="hidden" name="id" value="${e(d.id || '')}">
@@ -855,18 +1052,134 @@
       }
       if (aksi === 'tambah-dok') {
         editDok = editDok ? null : { id: '', status: 'Draft', tahun: new Date().getFullYear() };
+        modeAlatKoleksi = '';
         bukaPemilihDrive = false;
         return rerender();
       }
+      if (aksi === 'buka-impor-sheet') {
+        modeAlatKoleksi = modeAlatKoleksi === 'impor' ? '' : 'impor';
+        editDok = null;
+        bukaPemilihDrive = false;
+        return rerender();
+      }
+      if (aksi === 'buka-multi-upload') {
+        modeAlatKoleksi = modeAlatKoleksi === 'multi' ? '' : 'multi';
+        editDok = null;
+        bukaPemilihDrive = false;
+        return rerender();
+      }
+      if (aksi === 'tutup-alat-koleksi') { modeAlatKoleksi = ''; return rerender(); }
       if (aksi === 'batal-dok') { editDok = null; bukaPemilihDrive = false; return rerender(); }
       if (aksi === 'edit-dok') {
         const found = dataAdmin.koleksi.find((x) => x.id === b.dataset.id);
-        if (found) { editDok = { ...found }; bukaPemilihDrive = false; rerender(); }
+        if (found) { editDok = { ...found }; modeAlatKoleksi = ''; bukaPemilihDrive = false; rerender(); }
         return;
       }
 
       const sesi = ambilSesiAdmin();
       if (!sesi) return;
+
+      if (aksi === 'ulang-pratinjau-impor' && imporState.sumber) {
+        imporState.sibuk = true;
+        imporState.hasil = null;
+        rerender();
+        try {
+          imporState.pratinjau = await kirimApi(K.situs.api_url, 'pratinjau_impor_sheet', {
+            admin_token: sesi.admin_token,
+            sumber: imporState.sumber,
+            nama_sheet: imporState.nama_sheet,
+            peta: imporState.peta,
+            bawaan: imporState.bawaan
+          });
+          imporState.peta = { ...imporState.pratinjau.peta };
+          imporState.nama_sheet = imporState.pratinjau.sheet_aktif;
+        } catch (err) { toast(err.message); }
+        imporState.sibuk = false;
+        return rerender();
+      }
+
+      if (aksi === 'jalankan-impor' && imporState.pratinjau) {
+        imporState.sibuk = true;
+        rerender();
+        try {
+          const r = await kirimApi(K.situs.api_url, 'impor_koleksi_sheet', {
+            admin_token: sesi.admin_token,
+            sumber: imporState.sumber,
+            nama_sheet: imporState.nama_sheet,
+            peta: imporState.peta,
+            bawaan: imporState.bawaan
+          });
+          imporState.hasil = r;
+          dataAdmin = await kirimApi(K.situs.api_url, 'ringkasan_pengelola', { admin_token: sesi.admin_token });
+          imporState.pratinjau = await kirimApi(K.situs.api_url, 'pratinjau_impor_sheet', {
+            admin_token: sesi.admin_token,
+            sumber: imporState.sumber,
+            nama_sheet: imporState.nama_sheet,
+            peta: imporState.peta,
+            bawaan: imporState.bawaan
+          });
+          toast(`${r.berhasil} dokumen berhasil diimpor ke Koleksi`);
+        } catch (err) { toast(err.message); }
+        imporState.sibuk = false;
+        return rerender();
+      }
+
+      if (aksi === 'hapus-multi-item') {
+        multiState.antrean.splice(Number(b.dataset.idx), 1);
+        return rerender();
+      }
+      if (aksi === 'bersih-multi-pdf') {
+        multiState.antrean = [];
+        multiState.progres = '';
+        return rerender();
+      }
+      if (aksi === 'mulai-multi-upload') {
+        const target = multiState.antrean.filter((x) => x.status === 'siap' || x.status === 'gagal');
+        if (!target.length || multiState.jalan) return;
+        multiState.jalan = true;
+        let okCount = 0, failCount = 0;
+        for (let i = 0; i < target.length; i++) {
+          const it = target[i];
+          it.status = 'proses';
+          it.pesan = '';
+          multiState.progres = `Mengunggah ${i + 1} dari ${target.length}: ${it.nama}...`;
+          rerender();
+          try {
+            const pdf_base64 = await bacaFileBase64(it.file);
+            const up = await kirimApi(K.situs.api_url, 'unggah_pdf_pengelola', {
+              admin_token: sesi.admin_token, nama_file: it.nama, pdf_base64
+            });
+            await kirimApi(K.situs.api_url, 'simpan_koleksi', {
+              admin_token: sesi.admin_token,
+              dokumen: {
+                id: '',
+                status: multiState.bawaan.status,
+                judul: (it.judul || it.nama.replace(/\.pdf$/i, '')).trim(),
+                penulis: (it.penulis || '').trim(),
+                tahun: Number(multiState.bawaan.tahun) || new Date().getFullYear(),
+                jenis: multiState.bawaan.jenis,
+                kategori: multiState.bawaan.kategori,
+                kata_kunci: '',
+                abstrak: '',
+                link_file: up.link,
+                sorotan: false
+              }
+            });
+            it.status = 'ok';
+            okCount++;
+          } catch (err) {
+            it.status = 'gagal';
+            it.pesan = err.message;
+            failCount++;
+            if (err.kode === 'AUTH_EXPIRED') { simpanSesiAdmin(null); resetStateAdmin(); toast(err.message); return rerender(); }
+          }
+        }
+        multiState.jalan = false;
+        multiState.progres = `Selesai: ${okCount} dokumen tersimpan${failCount ? ', ' + failCount + ' gagal' : ''}. Klik Terbitkan katalog ke website agar tampil.`;
+        try { dataAdmin = await kirimApi(K.situs.api_url, 'ringkasan_pengelola', { admin_token: sesi.admin_token }); } catch {}
+        toast(`${okCount} dokumen berhasil diunggah`);
+        return rerender();
+      }
 
       if (aksi === 'muat-file-drive') {
         simpanDraftFormDok();
@@ -1001,6 +1314,48 @@
         else rerender();
       }
       if (t.dataset.portal === 'toggle-hanya-aktif') { filterLaporan.hanyaAktif = t.checked; rerender(); }
+      if (t.dataset.portal === 'ubah-peta-impor' && imporState.peta) {
+        imporState.peta[t.dataset.bidang] = Number(t.value);
+      }
+      if (t.dataset.portal === 'ganti-sheet-impor' && imporState.sumber) {
+        const sesi = ambilSesiAdmin();
+        if (!sesi) return;
+        imporState.nama_sheet = t.value;
+        imporState.peta = null;
+        imporState.sibuk = true;
+        imporState.hasil = null;
+        rerender();
+        try {
+          imporState.pratinjau = await kirimApi(K.situs.api_url, 'pratinjau_impor_sheet', {
+            admin_token: sesi.admin_token,
+            sumber: imporState.sumber,
+            nama_sheet: imporState.nama_sheet,
+            bawaan: imporState.bawaan
+          });
+          imporState.peta = { ...imporState.pratinjau.peta };
+        } catch (err) { toast(err.message); }
+        imporState.sibuk = false;
+        rerender();
+      }
+      if (t.dataset.portal === 'ubah-bawaan-multi') {
+        multiState.bawaan[t.dataset.k] = t.dataset.k === 'tahun' ? Number(t.value) : t.value;
+      }
+      if (t.dataset.portal === 'pilih-multi-pdf') {
+        const files = [...(t.files || [])];
+        let ditolak = 0;
+        files.forEach((file) => {
+          const galat = cekPdf(file);
+          if (galat) { ditolak++; return; }
+          const saran = file.name.replace(/\.pdf$/i, '').replace(/[_-]+/g, ' ').trim();
+          multiState.antrean.push({
+            id: Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+            file, nama: file.name, judul: saran || file.name, penulis: '', status: 'siap', pesan: ''
+          });
+        });
+        if (ditolak) toast(`${ditolak} file dilewati (bukan PDF atau ukuran > 12 MB)`);
+        t.value = '';
+        rerender();
+      }
       if (t.dataset.portal === 'upload-pdf-admin') {
         const sesi = ambilSesiAdmin();
         const file = t.files && t.files[0];
@@ -1043,6 +1398,10 @@
       if (t.dataset.portal === 'ubah-kat-item' && draftKategori) {
         draftKategori[t.dataset.grup][Number(t.dataset.idx)] = t.value;
       }
+      if (t.dataset.portal === 'edit-multi-item') {
+        const item = multiState.antrean[Number(t.dataset.idx)];
+        if (item) item[t.dataset.k] = t.value;
+      }
     });
 
     main.addEventListener('keydown', (ev) => {
@@ -1069,6 +1428,37 @@
         return muatLaporanAdmin(K, rerender, toast);
       }
 
+      if (aksi === 'pratinjau-impor') {
+        const sesi = ambilSesiAdmin();
+        if (!sesi) return;
+        imporState.sumber = (f.sumber || '').trim();
+        imporState.bawaan = {
+          status: f.status === 'Draft' ? 'Draft' : 'Terbit',
+          tahun: Number(f.tahun) || new Date().getFullYear(),
+          jenis: f.jenis || '',
+          kategori: f.kategori || ''
+        };
+        imporState.nama_sheet = '';
+        imporState.peta = null;
+        imporState.hasil = null;
+        imporState.sibuk = true;
+        rerender();
+        try {
+          imporState.pratinjau = await kirimApi(K.situs.api_url, 'pratinjau_impor_sheet', {
+            admin_token: sesi.admin_token,
+            sumber: imporState.sumber,
+            bawaan: imporState.bawaan
+          });
+          imporState.peta = { ...imporState.pratinjau.peta };
+          imporState.nama_sheet = imporState.pratinjau.sheet_aktif;
+        } catch (err) {
+          imporState.pratinjau = null;
+          toast(err.message);
+        }
+        imporState.sibuk = false;
+        return rerender();
+      }
+
       if (aksi === 'daftar-anggota') {
         const sesi = ambilSesiAnggota();
         if (!sesi) return;
@@ -1079,6 +1469,11 @@
           toast('Pendaftaran terkirim');
           rerender();
         } catch (err) {
+          if (err.kode === 'AUTH_EXPIRED') {
+            simpanSesiAnggota(null);
+            toast('Sesi Google berakhir. Silakan masuk ulang.');
+            return rerender();
+          }
           btn.disabled = false;
           const p = document.querySelector('#pesan-anggota');
           if (p) p.textContent = err.message;

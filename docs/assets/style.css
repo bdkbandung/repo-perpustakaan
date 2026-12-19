@@ -531,6 +531,8 @@ input::placeholder, textarea::placeholder { color: var(--redup); }
 }
 .item-drive:hover { border-color: var(--inti); }
 .item-drive-nama { font-weight: 600; overflow-wrap: anywhere; flex: 1 1 12rem; }
+.kotak-pratinjau { display: grid; gap: 1rem; padding-top: 1rem; border-top: 1px solid var(--garis); }
+.ringkas-batch { display: flex; flex-wrap: wrap; gap: .5rem; }
 
 .grid-kategori { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; margin-top: 1rem; }
 @media (max-width: 46rem) { .grid-kategori { grid-template-columns: 1fr; } }

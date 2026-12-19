@@ -72,7 +72,7 @@
       sub: 'Kelola anggota, approve setoran peserta, tambah koleksi & sorotan tanpa pindah tab Drive, atur kategori, sampai cetak laporan statistik resmi.',
       tldr: [
         'Hampir semua kerja harian (approve anggota, approve setoran, tambah koleksi, pilih sorotan, atur kategori, cetak laporan) selesai di Panel Pengelola.',
-        'Tidak perlu copy-paste link Drive manual: pakai tombol Pilih dari folder Koleksi PDF atau Upload PDF langsung di formulir.',
+        'Tidak perlu copy-paste link Drive manual: pakai Pilih dari folder Koleksi PDF, Upload banyak PDF sekaligus, atau Impor Batch dari Google Form / Google Sheets.',
         'Setiap selesai menambah/mengubah koleksi, memilih Sorotan, atau menyetujui setoran, tekan tombol Terbitkan katalog ke website (sampul halaman 1 & statistik beranda ikut terbarui).'
       ],
       langkah: [
@@ -99,10 +99,10 @@
         },
         {
           id: 'p4', no: '04', waktu: '1 menit',
-          judul: 'Tambah koleksi, atur Sorotan 1-klik, & kelola Kategori',
-          isi: 'Di tab Koleksi -> Tambah dokumen, klik Pilih dari folder Koleksi PDF untuk memilih file yang sudah ada di Drive, atau pakai Upload PDF langsung dari komputer (maks 12 MB). Untuk memasukkan atau melepas karya di carousel Sorotan Beranda, cukup klik tombol Sorotan di baris tabel Koleksi. Jika butuh jenis atau kategori baru, atur langsung di tab Kategori.',
-          tips: 'Setiap selesai mengedit koleksi atau sorotan, tekan tombol hijau Terbitkan katalog ke website di bagian atas agar perubahan dan sampul halaman 1 PDF tayang dalam 1 sampai 2 menit.',
-          aksi: { teks: 'Kelola Koleksi & Kategori', href: '#/pengelola' }
+          judul: 'Tambah satuan, Upload banyak PDF, atau Impor Google Form / Sheets',
+          isi: 'Di tab Koleksi tersedia 3 cara cepat: (1) Tambah dokumen satuan dengan pemilih folder Koleksi PDF, (2) Upload banyak PDF sekaligus dari komputer (atur Tahun/Jenis/Kategori bawaan sekali, edit judul/penulis per baris, lalu unggah berurutan), dan (3) Impor Google Form / Sheets dengan menempel tautan Google Sheet jawaban Form untuk menarik puluhan karya sekaligus secara anti-duplikat. Untuk menaikkan karya ke carousel Sorotan Beranda, cukup klik tombol Sorotan di baris tabel.',
+          tips: 'Pastikan Google Sheet hasil Google Form sudah dibagikan minimal Viewer ke akun perpustakaan. Setelah impor atau edit selesai, klik Terbitkan katalog ke website.',
+          aksi: { teks: 'Kelola Koleksi & Impor Batch', href: '#/pengelola' }
         },
         {
           id: 'p5', no: '05', waktu: '15 detik',

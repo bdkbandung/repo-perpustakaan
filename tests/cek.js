@@ -169,6 +169,32 @@ const rowBesar = gas.perbaruiBarisStatistik_(['2026-12-12', 0, 0, 0, 0, '', besa
 assert.ok(rowBesar[6].length <= 45000, 'karya_json tidak boleh melebihi 45.000 karakter');
 assert.ok(!rowBesar[6].includes('REP-2026-9999'), 'docId baru tidak boleh ditambahkan jika melewati batas 45.000 karakter');
 
+// Uji Impor Batch Google Form / Sheets (ekstraksi ID, deteksi kolom, anti-duplikat, validasi)
+assert.equal(gas.ambilSpreadsheetId_('https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz1234567890/edit#gid=0'), '1AbCdEfGhIjKlMnOpQrStUvWxYz1234567890');
+assert.equal(gas.ambilSpreadsheetId_('1AbCdEfGhIjKlMnOpQrStUvWxYz1234567890'), '1AbCdEfGhIjKlMnOpQrStUvWxYz1234567890');
+assert.equal(gas.ambilSpreadsheetId_('bukan-sheet'), '');
+
+const petaAuto = gas.deteksiPemetaanKolom_(['Timestamp', 'Nama Lengkap Peserta', 'Judul Laporan Aktualisasi', 'Upload File PDF', 'Tahun', 'Kategori Topik']);
+assert.equal(petaAuto.penulis, 1);
+assert.equal(petaAuto.judul, 2);
+assert.equal(petaAuto.link_file, 3);
+assert.equal(petaAuto.tahun, 4);
+assert.equal(petaAuto.kategori, 5);
+
+const evImpor = gas.evaluasiBarisImpor_([
+  ['2026-12-19', 'Peserta A', 'Digitalisasi Arsip', 'https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWxYz', 2026, 'Tata Kelola dan Layanan'],
+  ['2026-12-19', 'Peserta B', 'Duplikat Lama', 'https://drive.google.com/file/d/1OldFileIdAlreadyInSheet12345/view', 2026, 'Ekoteologi'],
+  ['2026-12-19', 'Peserta C', 'Duplikat Batch', 'https://drive.google.com/open?id=1AbCdEfGhIjKlMnOpQrStUvWxYz', 2026, 'Ekoteologi'],
+  ['2026-12-19', 'Peserta D', '', 'https://drive.google.com/open?id=1NewValidIdWithoutTitle123456', 2026, 'Ekoteologi'],
+  ['2026-12-19', 'Peserta E', 'Tanpa Link PDF', 'kosong', 2026, 'Ekoteologi'],
+], petaAuto, { status: 'Terbit', tahun: 2026, jenis: 'Laporan Aktualisasi', kategori: 'Ekoteologi' }, { '1OldFileIdAlreadyInSheet12345': 'REP-2025-0001' });
+assert.equal(evImpor.ringkasan.total, 5);
+assert.equal(evImpor.ringkasan.siap, 1);
+assert.equal(evImpor.ringkasan.duplikat, 2);
+assert.equal(evImpor.ringkasan.tidak_lengkap, 2);
+assert.equal(evImpor.item[0].jenis, 'Laporan Aktualisasi');
+assert.equal(evImpor.item[0].file_id, '1AbCdEfGhIjKlMnOpQrStUvWxYz');
+
 // 3. Uji kontras WCAG 2.x (R-25) untuk tema Kabut Priangan (terang) & Basal Gelap (gelap)
 function lum(hex) {
   const rgb = hex.replace('#', '').match(/../g).map((h) => {

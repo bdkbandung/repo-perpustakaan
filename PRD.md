@@ -39,22 +39,23 @@ Pengunjung tidak pernah mengakses Google Apps Script secara langsung.
 - **Script Properties (rahasia, tidak terlihat di Sheets):** `GITHUB_TOKEN`, `ADMIN_USER`, `ADMIN_SALT`, `ADMIN_HASH` (HMAC-SHA256 beriterasi `v2:`, kompatibel mundur dengan SHA-256 v1), dan `SESSION_SECRET` (HMAC untuk token sesi pengelola, dirotasi otomatis saat ubah akun pengelola).
 
 ## 5. Ruang Lingkup v1 dan Rencana Lanjutan
-### Sudah tercakup di v1.5 (Redesign Beranda, Analitik Nyata, Carousel Sorotan, & Penguatan Audit 360 Derajat)
-- **Beranda fokus tunggal & analitik nyata:** hero satu kolom lega dengan konsol pencarian kaca (`.cari-kaca`) serta pita analitik publik nyata (Dokumen terbit, Sesi kunjungan, Pembukaan karya, Unduhan dokumen) yang diambil otomatis dari tab `Statistik` saat katalog diterbitkan (`katalog.statistik`).
-- **Carousel Sorotan Pilihan:** bagian terpisah di bawah hero berupa carousel interaktif (navigasi Sebelumnya/Berikutnya, indikator posisi, tab titik, panah papan ketik, dan usap layar sentuh) untuk seluruh karya yang ditandai Sorotan.
-- **Sorotan 1-klik di Panel Pengelola:** tombol `Jadikan sorotan` / `Di sorotan` langsung di setiap baris tabel tab **Koleksi** (tanpa perlu membuka Google Sheets atau formulir Edit).
+### Sudah tercakup di v1.6 (Impor Batch Google Form/Sheets, Multi-upload PDF, & Diagnostik Pendaftaran)
+- **Impor Batch dari Google Form / Google Sheets:** Di Panel Pengelola > tab **Koleksi**, pustakawan dapat menempel tautan/ID Google Sheet hasil Google Form, memilih tab, melihat pratinjau & deteksi pemetaan kolom otomatis (yang bisa disesuaikan) beserta nilai bawaan (`Status`, `Tahun`, `Jenis`, `Kategori`), lewati duplikat otomatis berdasarkan ID file Drive, dan mengimpor hingga 50 dokumen per klik sambil memindahkan/menyalin PDF ke folder `Koleksi PDF` (status `Dibatasi`).
+- **Multi-upload PDF Langsung:** Di Panel Pengelola > tab **Koleksi**, pustakawan dapat memilih banyak file PDF sekaligus (maks 12 MB/file), menyetel nilai bawaan sekali, mengedit cepat Judul & Penulis per baris, lalu mengunggah berurutan dengan progres real-time.
+- **Diagnostik & Pendaftaran Anggota:** Pencatatan `console.error` server-side di `doPost` untuk pengecualian tak terduga (tetap aman di sisi publik) serta penanganan otomatis sesi `AUTH_EXPIRED` saat kirim pendaftaran anggota agar langsung menawarkan login ulang.
+- **Beranda fokus tunggal & analitik nyata (v1.5):** hero satu kolom lega dengan konsol pencarian kaca (`.cari-kaca`) serta pita analitik publik nyata (`katalog.statistik`), diikuti **Carousel Sorotan Pilihan** interaktif dan tombol **Sorotan 1-klik** di tabel Koleksi.
 - **Buku Panduan Interaktif (`#/panduan`):** panduan modern untuk 2 jalur peran (Anggota/Peserta & Pengelola/Pustakawan) dengan ringkasan cepat 30 detik, progres checklist tersimpan di browser, tombol aksi langsung, skenario kendala nyata, dan cetak PDF A4.
 - **Halaman Anggota (`#/anggota`):** login Google, daftar anggota, unggah PDF mandiri ke folder karantina terpisah `Setoran Masuk` (maks 12 MB, cek `%PDF-`), riwayat setoran, daftar baca.
 - **Panel Pengelola (`#/pengelola`):**
   - **Anggota:** aktifkan (+ izin Drive otomatis dengan paginasi penuh), cabut akses, tolak.
   - **Setoran:** moderasi unggahan peserta (pratinjau Drive, setujui ke `Koleksi PDF`, atau tolak + hapus file ke Trash).
-  - **Koleksi:** tambah/ubah/hapus dokumen **tanpa copy-paste pindah tab Drive** (tombol *Pilih dari folder Koleksi PDF* + *Upload PDF langsung maks 12 MB*) serta tombol **1-klik Sorotan**.
+  - **Koleksi:** tambah/ubah/hapus dokumen satuan (pemilih folder `Koleksi PDF` + upload langsung), **Upload banyak PDF**, **Impor Google Form / Sheets**, dan **Sorotan 1-klik**.
   - **Kategori:** tambah, ubah nama, dan hapus pilihan Jenis dokumen dan Kategori topik langsung dari web (sinkron ke tab `Kategori` Sheets).
   - **Laporan:** pencatatan aktivitas harian anonim ringan (`Statistik` 1 baris/hari, rate-limited dan validasi `doc_id`), 4 metrik utama, Rekapitulasi Aktivitas Harian, Karya Paling Banyak Dibuka, filter periode, cetak PDF resmi A4, dan ekspor CSV.
   - **Pengaturan:** status integrasi & audit izin file Drive (termasuk deteksi berbagi `DOMAIN`).
-- **Penguatan keamanan, aksesibilitas, & performa (hasil audit v1.4):** sanitasi formula injection Sheets (`amanSel_`), larangan fallback folder karantina ke folder koleksi, lockout brute-force login sandi (5 gagal -> 15 menit) + HMAC-SHA256 `v2:`, re-validasi status pengelola pada setiap permintaan, `LockService` pada seluruh aksi tulis, mitigasi CLS (min-height konten + font fallback metrik + resize logo 30 KB), perbaikan skip link `#konten`, navigasi mobile 375px tanpa terpotong, dan tombol Google Sign-In rapi di tema gelap.
+- **Penguatan keamanan, aksesibilitas, & performa:** sanitasi formula injection Sheets (`amanSel_`), larangan fallback folder karantina ke folder koleksi, lockout brute-force login sandi (5 gagal -> 15 menit) + HMAC-SHA256 `v2:`, re-validasi status pengelola pada setiap permintaan, `LockService` pada seluruh aksi tulis, CLS `0.0003`, perbaikan skip link `#konten`, navigasi mobile 375px tanpa terpotong, dan tombol Google Sign-In rapi di tema gelap.
 
-### Di luar v1.5 (siap ditambah bila dibutuhkan)
+### Di luar v1.6 (siap ditambah bila dibutuhkan)
 - Dokumen publik vs khusus anggota secara terpisah (folder publik + folder anggota) jika sebagian koleksi boleh diunduh bebas.
 - Opsi cuplikan 10 halaman pertama untuk pengunjung non-anggota (`link_preview`).
 - Custom domain kantor (misalnya `repo.bdkbandung.kemenag.go.id` atau domain satker).

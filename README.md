@@ -74,12 +74,14 @@ Logo Kementerian Agama sudah terpasang di `docs/assets/logo-kemenag.png`. Jika s
 
 ## Pekerjaan pustakawan sehari-hari
 
-### Menerbitkan dokumen baru & mengatur Sorotan
+### Menerbitkan dokumen baru, upload massal, & mengatur Sorotan
 1. Buka **Panel Pengelola > tab Koleksi** di website (atau lewat Google Sheets tab **Koleksi**).
-2. Klik **Pilih dari folder Koleksi PDF** untuk memilih PDF yang sudah ada di Drive, atau klik **Upload PDF langsung (maks 12 MB)** tanpa perlu berpindah tab.
-3. Isi judul, penulis (pisahkan dengan `;` jika lebih dari satu), tahun, jenis, kategori, kata kunci, abstrak, lalu simpan dengan status **Terbit**.
-4. Untuk menaikkan atau menurunkan karya dari **Carousel Sorotan Pilihan** di beranda, cukup klik tombol **Jadikan sorotan** / **Di sorotan** langsung pada baris karya di tabel **Koleksi**.
-5. Klik **Terbitkan katalog ke website** (di Panel Pengelola atau menu Sheets **Repositori**). Sampul halaman pertama PDF, ringkasan analitik beranda, dan `catalog.json` akan diperbarui otomatis dalam 1 sampai 2 menit.
+2. Pilih salah satu dari 3 cara input:
+   - **Satuan:** klik **Tambah dokumen**, lalu pilih file dari folder `Koleksi PDF` atau unggah PDF langsung (maks 12 MB).
+   - **Upload banyak PDF:** klik **Upload banyak PDF**, atur Tahun/Jenis/Kategori/Status bawaan sekali, pilih beberapa file PDF dari komputer, sesuaikan Judul/Penulis per baris, lalu klik **Unggah & simpan semua**.
+   - **Impor Google Form / Sheets:** klik **Impor Google Form / Sheets**, tempel tautan Google Sheet jawaban Form (pastikan dibagikan minimal Viewer ke akun perpustakaan), klik **Baca & pratinjau** (deteksi kolom otomatis & anti-duplikat), lalu klik **Impor dokumen ke Koleksi**. PDF otomatis dipindah atau disalin ke folder `Koleksi PDF` (Dibatasi).
+3. Untuk menaikkan atau menurunkan karya dari **Carousel Sorotan Pilihan** di beranda, cukup klik tombol **Jadikan sorotan** / **Di sorotan** langsung pada baris karya di tabel **Koleksi**.
+4. Klik **Terbitkan katalog ke website** (di Panel Pengelola atau menu Sheets **Repositori**). Sampul halaman pertama PDF, ringkasan analitik beranda, dan `catalog.json` akan diperbarui otomatis dalam 1 sampai 2 menit.
 
 ### Mengaktifkan atau mencabut anggota
 1. Klik **Repositori > Proses anggota (beri/cabut akses)** untuk menarik pendaftar baru dari Google Form ke tab **Anggota** (status awal: `Menunggu`).

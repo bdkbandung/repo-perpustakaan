@@ -27,6 +27,7 @@ var KOLOM_PENGELOLA = ['email', 'nama', 'status'];
 var MAKS_PDF_BYTE = 12 * 1024 * 1024;
 var MAKS_ANTREAN_ANGGOTA = 5;
 var MAKS_SAMPUL_PER_TERBIT = 15;
+var MAKS_IMPOR_PER_KLIK = 50;
 var PUTARAN_HASH = 2000; // iterasi HMAC-SHA256 di V8 Apps Script (<120ms)
 
 var PENGATURAN_AWAL = [
@@ -170,11 +171,14 @@ function doPost(e) {
     if (aksi === 'simpan_koleksi') return responJson_(denganKunci_(function () { return apiSimpanKoleksi_(req); }));
     if (aksi === 'toggle_sorotan') return responJson_(denganKunci_(function () { return apiToggleSorotan_(req); }));
     if (aksi === 'hapus_koleksi') return responJson_(denganKunci_(function () { return apiHapusKoleksi_(req); }));
+    if (aksi === 'pratinjau_impor_sheet') return responJson_(apiPratinjauImporSheet_(req));
+    if (aksi === 'impor_koleksi_sheet') return responJson_(denganKunci_(function () { return apiImporKoleksiSheet_(req, cfg); }));
     if (aksi === 'terbitkan_katalog') return responJson_(denganKunci_(function () { return apiTerbitkanKatalog_(cfg); }));
     if (aksi === 'periksa_izin') return responJson_({ ok: true, masalah: periksaIzinFileData_(cfg) });
 
     return responJson_({ ok: false, pesan: 'Aksi tidak dikenali.' });
   } catch (err) {
+    if (!(err && err.aman)) console.error('doPost [' + (aksi || '?') + ']:', err && err.stack ? err.stack : err);
     var kode = (err && err.kode) || '';
     var pesan = (err && err.aman) ? err.message : 'Terjadi kesalahan saat memproses permintaan.';
     return responJson_({ ok: false, kode: kode, pesan: pesan });
@@ -622,6 +626,162 @@ function apiUnggahPdfPengelola_(req, cfg) {
   var file = DriveApp.getFolderById(cfg.folder_koleksi_id).createFile(blob);
   try { file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (e) {}
   return { ok: true, id: file.getId(), nama: file.getName(), link: linkDrive_(file.getId()) };
+}
+
+// --- API Impor Batch dari Google Form / Google Sheets ---
+
+function petaFileTerpakaiKoleksi_(ss) {
+  var shKol = wajibSheet_(ss, SHEET.KOLEKSI);
+  var terpakai = {};
+  if (shKol.getLastRow() >= 2) {
+    var raw = shKol.getDataRange().getValues();
+    var idx = indeksKolom_(raw.shift(), KOLOM_KOLEKSI);
+    raw.forEach(function (r) {
+      var fid = ambilFileId_(r[idx.link_file]);
+      if (fid) terpakai[fid] = String(r[idx.id] || 'terdaftar');
+    });
+  }
+  return terpakai;
+}
+
+function bacaSumberImporSheet_(sumber, namaSheet) {
+  var ssId = ambilSpreadsheetId_(sumber);
+  if (!ssId) throw errAman_('Tautan atau ID Google Sheets tidak dikenali.');
+  var ssSumber;
+  try {
+    ssSumber = SpreadsheetApp.openById(ssId);
+  } catch (e) {
+    throw errAman_('Google Sheets tidak dapat dibuka. Pastikan file sudah dibagikan minimal sebagai Viewer ke akun perpustakaan.');
+  }
+  var sheets = ssSumber.getSheets().map(function (s) { return s.getName(); });
+  if (!sheets.length) throw errAman_('Google Sheets tidak memiliki tab.');
+  var sh = (namaSheet && ssSumber.getSheetByName(namaSheet)) || ssSumber.getSheets()[0];
+  var raw = sh.getLastRow() >= 1 ? sh.getDataRange().getValues() : [];
+  if (raw.length < 2) throw errAman_('Tab "' + sh.getName() + '" belum memiliki data (minimal 1 baris header dan 1 baris isi).');
+  var headers = raw.shift().map(function (h, i) { return String(h || '').trim() || ('Kolom ' + (i + 1)); });
+  return {
+    ss_id: ssId,
+    nama_spreadsheet: ssSumber.getName(),
+    sheets: sheets,
+    sheet_aktif: sh.getName(),
+    headers: headers,
+    rows: raw.slice(0, 500)
+  };
+}
+
+function apiPratinjauImporSheet_(req) {
+  var src = bacaSumberImporSheet_(req.sumber, req.nama_sheet);
+  var peta = req.peta ? normalisasiPetaImpor_(req.peta, src.headers.length) : deteksiPemetaanKolom_(src.headers);
+  var bawaan = {
+    status: String((req.bawaan && req.bawaan.status) || 'Terbit').trim() === 'Draft' ? 'Draft' : 'Terbit',
+    tahun: Number(req.bawaan && req.bawaan.tahun) || new Date().getFullYear(),
+    jenis: String((req.bawaan && req.bawaan.jenis) || '').trim(),
+    kategori: String((req.bawaan && req.bawaan.kategori) || '').trim()
+  };
+  var terpakai = petaFileTerpakaiKoleksi_(SpreadsheetApp.getActive());
+  var ev = evaluasiBarisImpor_(src.rows, peta, bawaan, terpakai);
+  return {
+    ok: true,
+    nama_spreadsheet: src.nama_spreadsheet,
+    sheets: src.sheets,
+    sheet_aktif: src.sheet_aktif,
+    headers: src.headers,
+    peta: peta,
+    ringkasan: ev.ringkasan,
+    contoh: ev.item.slice(0, 10)
+  };
+}
+
+function apiImporKoleksiSheet_(req, cfg) {
+  if (!cfg.folder_koleksi_id) throw errAman_('folder_koleksi_id belum diisi di tab Pengaturan.');
+  var src = bacaSumberImporSheet_(req.sumber, req.nama_sheet);
+  var peta = req.peta ? normalisasiPetaImpor_(req.peta, src.headers.length) : deteksiPemetaanKolom_(src.headers);
+  var bawaan = {
+    status: String((req.bawaan && req.bawaan.status) || 'Terbit').trim() === 'Draft' ? 'Draft' : 'Terbit',
+    tahun: Number(req.bawaan && req.bawaan.tahun) || new Date().getFullYear(),
+    jenis: String((req.bawaan && req.bawaan.jenis) || '').trim(),
+    kategori: String((req.bawaan && req.bawaan.kategori) || '').trim()
+  };
+
+  var ss = SpreadsheetApp.getActive();
+  var shKol = wajibSheet_(ss, SHEET.KOLEKSI);
+  var kolRaw = shKol.getDataRange().getValues();
+  var kolHead = kolRaw.shift();
+  var kolIdx = indeksKolom_(kolHead, KOLOM_KOLEKSI);
+  var ids = kolRaw.map(function (r) { return String(r[kolIdx.id] || ''); });
+  var terpakai = {};
+  kolRaw.forEach(function (r) {
+    var fid = ambilFileId_(r[kolIdx.link_file]);
+    if (fid) terpakai[fid] = String(r[kolIdx.id] || 'terdaftar');
+  });
+
+  var ev = evaluasiBarisImpor_(src.rows, peta, bawaan, terpakai);
+  var siapSemua = ev.item.filter(function (x) { return x.status_impor === 'siap'; });
+  var proses = siapSemua.slice(0, MAKS_IMPOR_PER_KLIK);
+  var folderKoleksi = DriveApp.getFolderById(cfg.folder_koleksi_id);
+
+  var barisBaru = [];
+  var rincianGagal = [];
+  var now = new Date();
+
+  proses.forEach(function (it) {
+    var idKol = idUrutBaru_('REP', ids, it.tahun);
+    var fileIdFinal = it.file_id;
+    if (fileIdFinal) {
+      try {
+        var file = DriveApp.getFileById(fileIdFinal);
+        var sudahDiFolder = false;
+        var parents = file.getParents();
+        while (parents.hasNext()) {
+          if (parents.next().getId() === cfg.folder_koleksi_id) { sudahDiFolder = true; break; }
+        }
+        if (!sudahDiFolder) {
+          try {
+            file.moveTo(folderKoleksi);
+          } catch (moveErr) {
+            // Jika file milik akun panitia lain (akses Viewer), salin ke folder Koleksi PDF.
+            file = file.makeCopy(idKol + '.pdf', folderKoleksi);
+            fileIdFinal = file.getId();
+          }
+        }
+        try { file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (e) {}
+      } catch (fileErr) {
+        rincianGagal.push('Baris ' + it.baris + ' (' + it.judul.slice(0, 40) + '): file Drive tidak dapat diakses.');
+        return;
+      }
+    }
+
+    ids.push(idKol);
+    var baris = new Array(kolHead.length).fill('');
+    baris[kolIdx.id] = idKol;
+    baris[kolIdx.status] = it.status_dok;
+    baris[kolIdx.judul] = amanSel_(it.judul);
+    baris[kolIdx.penulis] = amanSel_(it.penulis);
+    baris[kolIdx.tahun] = it.tahun;
+    baris[kolIdx.jenis] = amanSel_(it.jenis);
+    baris[kolIdx.kategori] = amanSel_(it.kategori);
+    baris[kolIdx.kata_kunci] = amanSel_(it.kata_kunci);
+    baris[kolIdx.abstrak] = amanSel_(it.abstrak);
+    baris[kolIdx.link_file] = fileIdFinal ? linkDrive_(fileIdFinal) : '';
+    baris[kolIdx.sorotan] = false;
+    baris[kolIdx.tgl_input] = now;
+    barisBaru.push(baris);
+  });
+
+  if (barisBaru.length) {
+    shKol.getRange(shKol.getLastRow() + 1, 1, barisBaru.length, kolHead.length).setValues(barisBaru);
+    CacheService.getScriptCache().remove('KOLEKSI_IDS_V1');
+  }
+
+  return {
+    ok: true,
+    berhasil: barisBaru.length,
+    duplikat: ev.ringkasan.duplikat,
+    tidak_lengkap: ev.ringkasan.tidak_lengkap,
+    gagal: rincianGagal.length,
+    sisa: Math.max(0, siapSemua.length - proses.length),
+    rincian_gagal: rincianGagal.slice(0, 10)
+  };
 }
 
 function apiSimpanKategori_(req) {
@@ -1409,6 +1569,111 @@ function ambilFileId_(teks) {
   var s = String(teks || '').trim();
   var m = s.match(/\/d\/([-\w]{20,})/) || s.match(/[?&]id=([-\w]{20,})/) || s.match(/^([-\w]{20,})$/);
   return m ? m[1] : '';
+}
+
+function ambilSpreadsheetId_(teks) {
+  var s = String(teks || '').trim();
+  var m = s.match(/\/spreadsheets\/d\/([-\w]{20,})/) || s.match(/\/d\/([-\w]{20,})/) || s.match(/^([-\w]{20,})$/);
+  return m ? m[1] : '';
+}
+
+var BIDANG_IMPOR = ['judul', 'penulis', 'tahun', 'jenis', 'kategori', 'kata_kunci', 'abstrak', 'link_file'];
+
+function normalisasiPetaImpor_(peta, jmlKolom) {
+  var hasil = {};
+  BIDANG_IMPOR.forEach(function (k) {
+    var v = peta && peta[k] !== undefined && peta[k] !== '' && peta[k] !== null ? Number(peta[k]) : -1;
+    hasil[k] = Number.isInteger(v) && v >= 0 && v < jmlKolom ? v : -1;
+  });
+  return hasil;
+}
+
+/** Deteksi indeks kolom secara otomatis dari baris header Google Form / Sheets. */
+function deteksiPemetaanKolom_(headers) {
+  var low = (headers || []).map(function (h) { return String(h || '').trim().toLowerCase(); });
+  var dipakai = {};
+  var cari = function (kata) {
+    for (var i = 0; i < low.length; i++) {
+      if (dipakai[i]) continue;
+      for (var j = 0; j < kata.length; j++) {
+        if (low[i].indexOf(kata[j]) > -1) { dipakai[i] = true; return i; }
+      }
+    }
+    return -1;
+  };
+  return {
+    link_file: cari(['link_file', 'link file', 'tautan', 'upload', 'unggah', 'berkas', 'pdf', 'drive', 'lampiran', 'file']),
+    judul: cari(['judul', 'title', 'nama karya', 'laporan', 'karya']),
+    penulis: cari(['penulis', 'nama peserta', 'nama lengkap', 'penyusun', 'author', 'nama']),
+    tahun: cari(['tahun', 'year']),
+    jenis: cari(['jenis', 'tipe', 'type']),
+    kategori: cari(['kategori', 'topik', 'bidang', 'tema']),
+    kata_kunci: cari(['kata kunci', 'kata_kunci', 'keyword', 'tag']),
+    abstrak: cari(['abstrak', 'ringkasan', 'deskripsi', 'sinopsis'])
+  };
+}
+
+/** Evaluasi murni seluruh baris impor batch (validasi + anti-duplikat) agar mudah diuji. */
+function evaluasiBarisImpor_(rows, peta, bawaan, terpakai) {
+  var statusDefault = bawaan && bawaan.status === 'Draft' ? 'Draft' : 'Terbit';
+  var tahunDefault = (bawaan && Number.isInteger(Number(bawaan.tahun)) && Number(bawaan.tahun) >= 1900 && Number(bawaan.tahun) <= 2100)
+    ? Number(bawaan.tahun) : new Date().getFullYear();
+  var jenisDefault = String((bawaan && bawaan.jenis) || '').trim();
+  var katDefault = String((bawaan && bawaan.kategori) || '').trim();
+  var sudah = Object.assign({}, terpakai || {});
+  var ambil = function (r, k) {
+    var i = peta && peta[k] >= 0 ? peta[k] : -1;
+    return i >= 0 && i < r.length ? String(r[i] == null ? '' : r[i]).trim() : '';
+  };
+
+  var ringkasan = { total: 0, siap: 0, duplikat: 0, tidak_lengkap: 0 };
+  var item = [];
+  (rows || []).forEach(function (r, idx) {
+    var adaIsi = r.some(function (sel) { return String(sel == null ? '' : sel).trim() !== ''; });
+    if (!adaIsi) return;
+    ringkasan.total++;
+    var judul = ambil(r, 'judul').slice(0, 240);
+    var penulis = ambil(r, 'penulis').slice(0, 200);
+    var thRaw = Number(ambil(r, 'tahun'));
+    var tahun = Number.isInteger(thRaw) && thRaw >= 1900 && thRaw <= 2100 ? thRaw : tahunDefault;
+    var jenis = ambil(r, 'jenis') || jenisDefault;
+    var kategori = ambil(r, 'kategori') || katDefault;
+    var kata_kunci = ambil(r, 'kata_kunci').slice(0, 200);
+    var abstrak = ambil(r, 'abstrak').slice(0, 3000);
+    var fileId = ambilFileId_(ambil(r, 'link_file'));
+
+    var statusImpor = 'siap';
+    var alasan = '';
+    if (!judul) {
+      statusImpor = 'tidak_lengkap';
+      alasan = 'Judul kosong';
+    } else if (statusDefault === 'Terbit' && !fileId) {
+      statusImpor = 'tidak_lengkap';
+      alasan = 'Link PDF Drive tidak valid';
+    } else if (fileId && sudah[fileId]) {
+      statusImpor = 'duplikat';
+      alasan = 'File sudah ada (' + sudah[fileId] + ')';
+    } else if (fileId) {
+      sudah[fileId] = 'batch ini';
+    }
+
+    ringkasan[statusImpor]++;
+    item.push({
+      baris: idx + 2,
+      judul: judul,
+      penulis: penulis,
+      tahun: tahun,
+      jenis: jenis,
+      kategori: kategori,
+      kata_kunci: kata_kunci,
+      abstrak: abstrak,
+      file_id: fileId,
+      status_dok: statusDefault,
+      status_impor: statusImpor,
+      alasan: alasan
+    });
+  });
+  return { ringkasan: ringkasan, item: item };
 }
 
 function pisah_(teks) {
